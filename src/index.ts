@@ -1,3 +1,22 @@
+/**
+ * harness-bridge 插件入口（tool plugin，official Tool Plugin API）。
+ *
+ * 核心职责：
+ * 1. 工具注册——六个面向 agent 的工具（harness_list / harness_doctor / harness_sync_models /
+ *    harness_run / harness_status / harness_mount，另有 harness_permission），定义在
+ *    toolEntry（下方 defineToolPlugin）内，外层 definePluginEntry 复用其 register。
+ * 2. 配置接线——configSchema（JSON Schema）→ BridgeConfig，全部键有默认值（零配置可跑），
+ *    全量键/默认值清单见 docs/config-reference.md，harness_doctor 按同一张表做配置审计。
+ * 3. 数据目录初始化——resolveDataDir + mkdirSync，默认 ~/.openclaw/harness-bridge，
+ *    台账（ledger.db）/ 任务日志 / 用户 adapter / 观测归档都在这个目录下。
+ * 4. 钩子接线——message_sending（v0.4 状态行）/ agent_turn_prepare（v0.4.1 回合任务注入）/
+ *    before·after_tool_call（v0.4.2 派发自动登记 + v0.4.5 agent-ops 日志）。
+ * 5. 常驻组件启停——HealthWatchdog / doctor-schedule / daily-report / WAL checkpoint /
+ *    lost-sweep / 观测采样器 / 事件保留等 7 类定时器统一走 stopAllTimers 收口（v0.4.11 防重入）。
+ *
+ * 定位：官方插件面（Agent Harness / CLI backend / Tool / Channel·Provider）是会话级接入；
+ * 本插件是任务级编排层——助手指挥 harness 干活，台账/路由/告警为本插件自有实现。
+ */
 import { spawnSync } from "node:child_process";
 import { Type } from "typebox";
 import {

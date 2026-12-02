@@ -1,3 +1,20 @@
+/**
+ * OpenCode HTTP transport runner（生产主力链路）。
+ *
+ * 对长驻 opencode serve 直连：POST /session 建会话 → prompt_async 异步派发 → SSE 事件流逐块解析 →
+ * idle 结算。与 runner.ts（CLI spawn）、runner-dsh.ts（stdio JSON-RPC）并列，三路共用 ledger 台账
+ * 与 buildBaseTaskRecord / notify 等公共件，runner 层按 adapter.transport 调度。
+ *
+ * 核心机制：
+ * - 两级超时（v0.4.3）：idle 超时（timeouts.idleTimeoutMs，默认 5min 无事件）触发 GET /session 核查
+ *   会话状态——running 则重挂 SSE 继续观察、idle 则结算成功、missing 则工作区产出探测
+ *   （probeWorkspaceOutput，git status 探测）标 hasOutput 后按失败结算，已完成的产出不会被误判为垃圾
+ *   而重派。总时长兑底（timeouts.maxDurationMs，默认 2h）走同一核查流程，绝不盲杀进程。
+ * - 断点续传：Last-Event-ID + 指数退避重挂 SSE，事件逐条写台账（structuredToLedger）。
+ * - 权限 ask 通道（v0.4.12）：循环内轮询 GET /permission，挂起请求推 permission_ask 告警，
+ *   超时（permissionAsk.timeoutMs）由守护自动 reject（replyPermission）。
+ * - 成本/token 核算：SSE 事件内的 usage 字段累计进台账（cost_input_tokens 等列）。
+ */
 import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";

@@ -1,3 +1,16 @@
+/**
+ * harness_sync_models 模型配置同步引擎（opencode JSON 格式）。
+ *
+ * 职责：把统一模型参数字典（params/model_params.json，exact/prefix/defaults 三级匹配）
+ * 应用到各 harness 的模型配置文件，收敛多 harness 手工维护的参数漂移。
+ *
+ * 核心机制：
+ * - 只写字典提供的键（字段级 merge），不碰用户手工调优的其他字段；
+ * - backupAndWrite：时间戳备份（*.bak.hb-<ts>）+ 写后验证（tmp 文件可完整解析才原子 rename）；
+ * - apply=false 时只出报告（SyncReport：每模型每字段的 from/to 变更清单），不落盘；
+ * - switchDefaultModel：切默认模型（defaultModelPointer 路径写入）。
+ * - DSH 的 modelSync 块走独立的 sync-dsh.ts（generateDshPatch 生成声明式 patch 块）。
+ */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expandHome, type Adapter, type DshModelSyncConfig } from "./adapters.js";
