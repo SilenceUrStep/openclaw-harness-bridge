@@ -1,5 +1,7 @@
 # openclaw-plugin-harness-bridge
 
+[![version](https://img.shields.io/badge/version-0.4.12-blue)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![tests](https://img.shields.io/badge/tests-353%20passing-brightgreen)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![OpenClaw%20plugin](https://img.shields.io/badge/OpenClaw-plugin-orange)](https://docs.openclaw.ai/plugins)
+
 Register, configure, delegate and monitor coding-agent harnesses (OpenCode, Claude Code, Codex CLI, …) from your OpenClaw assistant.
 
 > **Status**: v0.4.12 running in production · RFC under community review — [openclaw/openclaw#172583](https://github.com/openclaw/openclaw/issues/172583)
@@ -8,10 +10,26 @@ Register, configure, delegate and monitor coding-agent harnesses (OpenCode, Clau
 
 ## Positioning
 
-OpenClaw already ships three layers for integrating external agents (Agent Harness SDK / CLI backend / Tool plugin). This plugin covers the **task-level orchestration layer** they don't: your AI assistant becomes the control plane for multiple harnesses — check status, sync model configs, delegate tasks, track progress, and keep a durable ledger.
+OpenClaw ships official plugin surfaces for integrating external agents — **Agent Harness plugins** (a native session runtime for an agent turn, replacing the embedded executor), **CLI backend plugins**, **Tool plugins**, and **Channel/Provider plugins** (see the [official plugin docs](https://docs.openclaw.ai/plugins)). Those surfaces solve "OpenClaw sessions running *on* a harness" — conversation-level integration.
 
-- Official layers solve "OpenClaw sessions running ON a harness" (conversation-level)
-- This plugin solves "the assistant directing harnesses to do work" (task-level)
+**harness-bridge is the officially-defined complement they don't cover — the task-level orchestration layer, built entirely on the public plugin API.** It turns your OpenClaw assistant into the control plane for a fleet of coding-agent harnesses: probe health, sync model configs, delegate tasks, track progress in a durable ledger, route by capability with fallbacks, and push alerts — while your assistant stays the single brain.
+
+| Official plugin surfaces | harness-bridge (this plugin) |
+|---|---|
+| OpenClaw sessions running **on** a harness (conversation-level) | The assistant directing harnesses to do work (task-level) |
+| Embedded-executor replacement / CLI exposure / tool injection | Declarative adapters + ledger + routing + alerts |
+
+The boundary is deliberate: when a harness needs native session-runtime integration, that belongs to the official Agent Harness surface — harness-bridge stays out of its way and keeps orchestrating at the task level.
+
+## Highlights
+
+- **Declarative adapters** — onboard a harness with one JSON file, zero plugin code changes (built-ins: `opencode` production-verified, `claude-code`/`codex` community stubs, `echo` smoke-test)
+- **Event-level ledger** — SQLite (WAL) `task` + `task_event` tables, cost/token accounting, automatic 30-day retention
+- **Capability routing** — `taskType → harness` routing with auto-retry and fallback chains; every decision logged
+- **Two-level timeouts** — idle/session-state checks + workspace-output probes instead of blunt process kills
+- **Worktree isolation** — `worktree=true` runs the task on an isolated `hb-wt/<taskId>` branch for human review
+- **Human-in-the-loop** — push notifications through your own `notifyCommand`; OpenCode permission-ask approval channel (`harness_permission`)
+- **Zero config** — every key has a working default; full table in [docs/config-reference.md](docs/config-reference.md)
 
 ## Installation
 
@@ -110,21 +128,24 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 - **OpenCode permission-ask human-approval channel** — http tasks blocked on a permission ask no longer hang silently: the runner probes pending permissions (`GET /permission`) during its loop and pushes `HB_ALERT=permission_ask` (once per requestID; `HB_PERMISSION_DETAIL` carries the tool name + args digest). The new `harness_permission` tool lists pending requests (`action=list`, mapped to taskIds where possible) and approves (`reply=once` / `always`) or rejects (`reply=reject`) them. A guard daemon auto-rejects requests pending beyond `permissionAsk.timeoutMs` (default 30 min) with a one-shot `permission_timeout` alert. Config: `permissionAsk.enabled` (default on) / `permissionAsk.timeoutMs`.
 - **Agent wake-up on task terminal states** — when a task reaches a terminal state, the plugin injects a one-line wake text into the orchestrating agent via `openclaw system event --mode now`, so it auto-collects the result and wraps up without waiting for the next user turn. **Default off** (`wakeAgent.enabled` — same-session writer races still need to be ironed out; set `true` to opt in). `wakeAgent.sessionKey` targets a user-visible session (e.g. your WeChat direct chat) so the wrap-up report is actually seen; for `direct:` keys the wake text's "send a confirmation first" instruction automatically carries the explicit message target extracted from the key. Success wakes require the `successNotifyMinDurationMs` threshold; failed/timeout wakes follow the 60s notify throttle; each task+status wakes at most once; any `openclaw` CLI problem only logs a one-line warning (fail-open).
 
-## What's new in v0.4.11
+<details>
+<summary><b>What's new in earlier releases (v0.4.11 → v0.3)</b></summary>
+
+### What's new in v0.4.11
 
 - **Timer-leak fix** — plugin (re)registration funnels all 7 timer classes (health watchdog / doctor schedule / daily report / WAL checkpoint / lost sweep / metrics save / event retention) through a re-entry-safe register, so gateway reloads can no longer stack duplicate timers; watchdog state and daily-report sent-dates are persisted (atomic write, fail-open) and restored on startup.
 - **Event-query throttling** — `harness_status events=<taskId>` returns only the latest 50 events by default (`limit` to adjust, cap 1000) plus `total`/`truncated`, so a long task's event timeline can no longer blow up the model context.
 - **Ledger & alert noise reduction** — `health_change` events are written only on actual state transitions or the hourly snapshot (288 → 24 rows/day); uninstalled community stubs (`claude-code` / `codex`) degrade to warn-level findings and no longer trigger alert pushes.
 
-## What's new in v0.4.10
+### What's new in v0.4.10
 
 - **Metrics sampler rework** — the sampler now starts **only when `sampler.enabled=true`** (default off — no sampling timers at all unless you opt in). When enabled it samples as before (memory / event-loop p99 into the 24h ring buffer, hourly `metrics.json` persistence) and additionally archives a daily snapshot to `<dataDir>/metrics-archive/metrics-YYYYMMDD.json` (atomic, idempotent, timezone-correct, fail-open); archives older than `sampler.archiveDays` (default 30) are pruned automatically.
 
-## What's new in v0.4.9
+### What's new in v0.4.9
 
 - Version-alignment release only (manifest/package version sync) — no user-facing changes.
 
-## What's new in v0.4.8
+### What's new in v0.4.8
 
 - **Worktree isolation** — `harness_run` accepts `worktree=true`: the task runs in a dedicated git worktree (`<dataDir>/worktrees/<taskId>`, branch `hb-wt/<taskId>` created from HEAD). Non-git workspaces or a disabled `worktree.enabled` degrade gracefully to normal execution with a ledger event explaining why. Worktrees are kept after the task ends (output lands on the `hb-wt/<taskId>` branch for human merge review); `harness_status` carries a worktree hint and `harness_doctor` gains a residue check listing leftovers for manual cleanup (`git worktree remove`).
 - **Scheduled doctor** — the v0.4.7 health check now runs on a daily timer (`doctorSchedule.enabled`, default on; `doctorSchedule.hour`, default 8 Asia/Shanghai). Any error-level check pushes `HB_ALERT=doctor_report` via `notifyCommand` (rendered as `[harness体检]`); all-green or warn-only results only write a ledger event. Pushed once per day.
@@ -132,7 +153,7 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 - **Daily report cost line** — the daily report now includes a `成本：$X` line (summed `cost_total`/`cost` within the yesterday window) next to the token usage line. Window-scoped statistics (only tasks created the day before the report date) verified by tests; days with no tasks render 「昨日无任务」.
 - **`hostVersionOverride`** — new optional config string: when set, self-check and doctor host-version detection use it directly, skipping the feature-detect fallback chain. Useful on hosts without a version API (e.g. 2026.7.1-2).
 
-## What's new in v0.4.7
+### What's new in v0.4.7
 
 - **One-shot health check** — new `harness_doctor` tool consolidates five checks into a single human-readable report (one line per check, ✅/⚠️/❌ graded, fix hints on anomalies): adapter probe health / host & binary version detection / binary diagnostics (PATH, dangling-symlink leads, same as `harness_list` healthDetail) / ledger health (SQLite `integrity_check`, WAL size, per-status task stats) / config audit (current value vs default for all ~28 keys). Read-only throughout; a failing check never takes down the rest of the report.
 - **`harness_status` summary mode** — `summary` parameter (default `true`) renders one line per task (taskId / harness / status / duration / cost+tokens) so a human can scan it at a glance; `summary=false` keeps the original raw JSON output.
@@ -143,17 +164,17 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 - **Config audit** — all config keys verified to have usable defaults (zero-config runnable); the full key/default/description table ships in [docs/config-reference.md](docs/config-reference.md) and the `harness_doctor` config check reports current-vs-default per key.
 - **Code slimming** — deduplicated shared logic across runners: base task-record construction (`buildBaseTaskRecord`), timestamp-id generation (`timestampId`), prompt truncation, and the dsh headless settle/notify epilogue.
 
-## What's new in v0.4.6
+### What's new in v0.4.6
 
 - **Daily ledger report** — a built-in timer aggregates the previous day's ledger (task total / success / failure / success rate / token usage / avg & max duration / up to 5 failure details) and pushes a WeChat-friendly summary via `notifyCommand` at `dailyReport.hour` (default 21:00, Asia/Shanghai). Config: `dailyReport.enabled` (default on) / `dailyReport.hour`. Fail-open throughout; "already sent today" is tracked in memory.
 - **agent-ops log rotation** — before each write the ops log size is checked; when it exceeds `agentOpsLogMaxBytes` (default 10 MB) it rolls `.log → .1 → .2 …` keeping `agentOpsLogKeep` (default 7) files. Rotation failures are silently skipped (fail-open).
 
-## What's new in v0.4.5
+### What's new in v0.4.5
 
 - **agent-ops logging hook** — `before_tool_call` / `after_tool_call` hooks now log agent-layer tool calls (exec / edit / write / apply_patch / harness_run, etc.) to a unified ops log (default `<dataDir>/agent-ops.log`, configurable via `agentOpsLogFile`) in jlog format (`[agent-ops] [tool] summary + duration`). exec logs a truncated one-line command, file tools log the path, harness_run logs harness + taskId + status + duration. Read-only tools (read / ls / grep / glob / memory_search) are skipped to control noise. Fully fail-open: logging failures never block tool calls. Configurable via `agentOpsLogEnabled` (default on) and `agentOpsLogFile`.
 - **dsh adapter sdk config fix** — the built-in dsh adapter shipped `sdk.provider = deepseek-official` while `modelSync` injects a `tokenhub` provider; the mismatch was masked by `DSH_PROVIDER` / `DSH_MODEL` env vars and surfaced as `initialize` failures (`paths[0] undefined`) once the gateway restarted without them. The sdk config now matches the modelSync provider (`tokenhub` / `glm-5.3-flash`).
 
-## What's new in v0.4.4
+### What's new in v0.4.4
 
 - **taskType-aware default timeout** — when `timeoutMs` is omitted, the default is resolved per `taskType`: coding → 45 min, general/analysis/search → 10 min, none → 10 min (previous behavior). Overridable via `defaultTimeoutByTaskType` config. The effective value and its source (`explicit` / `taskType_default` / `global_default`) are recorded on the task row (`timeout_ms` / `timeout_source`) plus a `timeout_resolved` ledger event. Resolution is unified across cli / dsh / http transports.
 - **Alert channel consolidation** — the alert dispatch script ships with the plugin (`scripts/hb_notify.sh`); machine-specific values are injected via `HB_NOTIFY_TARGET` / `HB_NOTIFY_CHANNEL` / `HB_NOTIFY_BIN`. See "Alert channels" below.
@@ -163,7 +184,7 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 - **opencode version probe fixed** — the new SDK serves versions at `GET /global/health`; the legacy `/version` endpoint now returns the web SPA HTML. The probe tries explicit `versionPath` → `/global/health` → `/version` and only accepts version-looking text; when unavailable the health detail says so explicitly ("版本探测不可用") instead of a vague "未知".
 - **dsh process adjudicator** — on timeout the dsh runner now checks process liveness before settling: exited → settle by exit code (0=success, non-zero=failed); alive but RPC-unresponsive for N consecutive probes (default 3, shares `sessionCheckMaxRetries`) → mark stalled + alert, never kill automatically; responsive again → settle normally. The opencode session-check adjudicator and this process adjudicator are the two per-transport implementations; the runner layer only dispatches.
 
-## What's new in v0.4.3
+### What's new in v0.4.3
 
 - **Capability-based routing** — adapters declare `capabilities` (e.g. opencode=`["coding"]`, dsh=`["general","analysis","search"]`); `harness_run` accepts an optional `taskType`; priority: explicit harness > taskType match > default. Declarative `routing` config with per-rule fallback chains; every routing decision is logged to the ledger.
 - **Auto-retry + fallback routing** — failed tasks retry on the same harness (configurable, default 1), then fall down the configured fallback chain. Only infrastructure-class failures (probe failure / process start failure) trigger fallback; business failures alert without degrading.
@@ -173,13 +194,13 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 - **Two-level timeout for HTTP tasks** — replaces the blunt total-duration kill: idle timeout (default 5 min without events) triggers a `GET /session` check; running → re-attach SSE and keep watching; idle → settle success; missing → workspace output probe (`git status`) marks `hasOutput` so finished work is never mistaken for garbage and re-dispatched over. Total-duration backstop (default 2 h) goes through the same check flow and never aborts blindly.
 - New config keys: `idleTimeoutMs`, `maxDurationMs`, `sessionCheckMaxRetries`, `routing`.
 
-## What's new in v0.4.2
+### What's new in v0.4.2
 
 - **Auto dispatch logging** — `before_tool_call`/`after_tool_call` hooks: every background `harness_run` dispatch is auto-logged to the taskboard's "🤖 自动登记" section (pending entry → bound taskId → lazy prune on completion). Cures "promised but untracked"; fail-open throughout.
 - **Notify delivery retry** — failure notifications retry up to 3 attempts (3s apart), surviving the WeChat 20-minute reconnect windows that used to silently drop alerts.
 - **Metrics persistence** — sampler ring buffer persisted hourly + restored on startup + flushed on gateway stop; observation data survives restarts.
 
-## What's new in v0.4.1
+### What's new in v0.4.1
 
 - **Per-turn task injection** — an `agent_turn_prepare` hook injects the running-task list into every turn (zero injection when idle).
 - **Proactive failure alerts** — failed/timed-out tasks push a WeChat alert via `notifyCommand`, with a per-harness 60s throttle (suppressed counts carried into the next alert).
@@ -188,18 +209,20 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 - **Ledger auto-cleanup** — `task_event` rows older than 30 days pruned automatically.
 - New config keys: `turnPrepareEnabled`, `metricsEnabled`, `eventRetentionDays`, `notifyCommand`.
 
-## What's new in v0.4
+### What's new in v0.4
 
 - **Session-transparency status line** — a `message_sending` hook appends a `后台任务：…` (background tasks) line to every outbound reply. Sources: running tasks from the SQLite ledger (with pid liveness check, dead processes dropped) plus an optional markdown taskboard section. Hand-written status lines are respected (no duplication), `MEDIA:` directives stay on their own line, `NO_REPLY` / empty messages are skipped, and the hook is fail-open — a status-line failure never blocks message delivery.
 - New config keys: `statusLineEnabled` (default on) and `taskboardFile`.
 
-## What's new in v0.3
+### What's new in v0.3
 
 - **Transport abstraction** — adapters declare `cli`, `http`, or `stdio-rpc` transports (schema v2; no `transport` field = `cli`, fully backward compatible). HTTP health-probe failure auto-falls back to `cli` (`fallback_used=1` in the ledger).
 - **OpenCode HTTP runner** — talks to a long-running `opencode serve` directly: `POST /session` → `prompt_async` → SSE event stream → idle settlement. Last-Event-ID resume with exponential backoff, per-event ledger entries, cost/token accounting, fork endpoint for idempotent retries.
 - **Event-level SQLite ledger** — `task` + `task_event` tables (WAL, `busy_timeout`), automatic column migration for older databases; the legacy JSONL ledger is kept read-only. `harness_status --events <taskId>` prints a full event timeline; cost summary included.
 - **dsh adapter** — DeepSeek Harness over stdio JSON-RPC: one resident process multiplexes sessions, isolated `DSH_HOME`, version negotiation against the real binary (`dsh --version`; the handshake's wire-stable version is recorded but not gated), headless NDJSON fallback.
 - **fork-before-retry** — `harness_run retryOf=<taskId>` forks the failed task's session first, so retries never pollute the original session.
+
+</details>
 
 ## Declarative adapters
 

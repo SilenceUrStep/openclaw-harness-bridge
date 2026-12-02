@@ -1,5 +1,7 @@
 # openclaw-plugin-harness-bridge
 
+[![version](https://img.shields.io/badge/version-0.4.12-blue)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![tests](https://img.shields.io/badge/tests-353%20passing-brightgreen)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![OpenClaw%20plugin](https://img.shields.io/badge/OpenClaw-plugin-orange)](https://docs.openclaw.ai/plugins)
+
 [English](README.md) · 中文
 
 从 OpenClaw 助手注册、配置、委派并监控多个编码 agent harness（OpenCode、Claude Code、Codex CLI 等）。
@@ -10,12 +12,26 @@
 
 ## 定位
 
-OpenClaw 官方已有三层接入外部 agent 的机制（Agent Harness SDK / CLI backend / Tool plugin）。
-本插件是官方尚未覆盖的**任务级编排层**：AI 助手作为多 harness 的控制平面——
-查状态、同步模型配置、委派任务、跟踪进度、沉淀台账。
+OpenClaw 官方已提供接入外部 agent 的插件面——**Agent Harness 插件**（为 agent turn 提供原生会话运行时，替换内嵌执行器）、**CLI backend 插件**、**Tool 插件**与 **Channel/Provider 插件**（见[官方插件文档](https://docs.openclaw.ai/plugins)）。这些官方面解决的是「OpenClaw 会话跑**在** harness 上」——对话级接入。
 
-- 官方解决「OpenClaw 会话跑在 harness 上」（对话级）
-- 本插件解决「OpenClaw 助手指挥 harness 干活」（任务级）
+**harness-bridge 是官方定义之外的补强——任务级编排层，完全基于公开插件 API 构建。** 它把你的 OpenClaw 助手变成一支编码 agent harness 舰队的控制平面：探活健康、同步模型配置、委派任务、事件级台账跟踪进度、按能力路由+回退链、推送告警——助手始终是唯一的决策大脑。
+
+| 官方插件面 | harness-bridge（本插件） |
+|---|---|
+| OpenClaw 会话跑**在** harness 上（对话级） | 助手指挥 harness 干活（任务级） |
+| 内嵌执行器替换 / CLI 暴露 / 工具注入 | 声明式 adapter + 台账 + 路由 + 告警 |
+
+边界是刻意设计的：某个 harness 需要原生会话运行时接入时，那属于官方 Agent Harness 面的职责——harness-bridge 不越界，继续留在任务级编排。
+
+## 亮点
+
+- **声明式 adapter** — 一个 JSON 文件接入新 harness，零插件代码改动（内置：`opencode` 生产验证 / `claude-code`、`codex` 社区 stub / `echo` 联调示例）
+- **事件级台账** — SQLite（WAL）`task` + `task_event` 双表，成本/Token 核算，30 天自动保留
+- **能力路由** — `taskType → harness` 路由 + 自动重试 + 回退链，每次决策写台账
+- **两级超时** — idle/会话状态核查 + 工作区产出探测，替代粗放杀进程
+- **worktree 隔离** — `worktree=true` 在独立 `hb-wt/<taskId>` 分支执行，产出保留人工审查合并
+- **人在回路** — 告警经你自配的 `notifyCommand` 推送；OpenCode 权限 ask 人工批准通道（`harness_permission`）
+- **零配置** — 每个键都有可用默认值，完整清单见 [docs/config-reference.md](docs/config-reference.md)
 
 ## 安装
 
@@ -114,21 +130,24 @@ harness_status { }                                        // 查进度 / 结果
 - **OpenCode 权限 ask 人工批准通道** — http 任务被权限 ask 挂起时不再无声卡死：runner 在循环内探测挂起权限（`GET /permission`），推送 `HB_ALERT=permission_ask`（每 requestID 一次；`HB_PERMISSION_DETAIL` 携带工具名 + 参数摘要）。新增 `harness_permission` 工具：`action=list` 列出挂起请求（尽量映射所属任务 taskId），`action=reply` 审批（`once` 仅本次放行 / `always` 永久放行）或 `reject` 拒绝。挂起超 `permissionAsk.timeoutMs`（默认 30 分钟）由守护自动 reject 并推一次性 `permission_timeout` 告警。配置：`permissionAsk.enabled`（默认开）/ `permissionAsk.timeoutMs`。
 - **任务终态唤醒 agent** — 任务到达终态后经 `openclaw system event --mode now` 向编排 agent 注入单行唤醒文本，agent 自动查收结果并收口，无需等下一轮用户输入。**默认关闭**（`wakeAgent.enabled`——同会话 writer 竞争等不稳定因素待消除；显式配置 `true` 启用）。`wakeAgent.sessionKey` 定向唤醒用户可见会话（如微信 direct 会话），收口报告真正可见；`direct:` 会话的唤醒文本「先发确认」指示自动携带从 sessionKey 提取的显式消息 target。成功唤醒需达 `successNotifyMinDurationMs` 门槛；失败/超时唤醒跟随 60s 通知节流；同任务同终态最多唤醒一次；`openclaw` CLI 异常只打一行 warning（fail-open）。
 
-## v0.4.11 新特性
+<details>
+<summary><b>历史版本更新（v0.4.11 → v0.3）</b></summary>
+
+### v0.4.11 新特性
 
 - **定时器泄漏修复** — 插件（重）注册把 7 类定时器（探活 watchdog / doctor 定时体检 / 台账日报 / WAL checkpoint / lost 清扫 / 观测落盘 / 事件保留）收口到防重入 register，网关 reload 不再叠加重复定时器；watchdog 状态与日报 sent-dates 持久化（原子写盘 fail-open）并随启动恢复。
 - **事件查询限流** — `harness_status events=<taskId>` 默认只回最新 50 条事件（`limit` 调整，上限 1000），附 `total`/`truncated`，长任务事件时间线不再撑爆模型上下文。
 - **台账与告警降噪** — `health_change` 事件仅在真实状态翻转或每小时快照时写入（288 → 24 条/天）；未安装的社区 stub（`claude-code` / `codex`）降级为 warn 级发现，不再触发告警推送。
 
-## v0.4.10 新特性
+### v0.4.10 新特性
 
 - **观测采样器改造** — 采样器仅在 `sampler.enabled=true` 时启动（默认关闭——不配置则完全不启动采样定时器）。开启后照旧采样（内存/事件循环 p99 进 24h 环形缓冲，每小时落盘 `metrics.json`），并顺带按天归档到 `<dataDir>/metrics-archive/metrics-YYYYMMDD.json`（原子写/幂等/时区正确/fail-open）；超过 `sampler.archiveDays`（默认 30 天）的归档自动清理。
 
-## v0.4.9 新特性
+### v0.4.9 新特性
 
 - 版本对齐发布（manifest/package 版本同步），无用户可见变更。
 
-## v0.4.8 新特性
+### v0.4.8 新特性
 
 - **worktree 隔离** — `harness_run` 新增 `worktree=true`：任务在专属 git worktree 中执行（`<dataDir>/worktrees/<taskId>`，从 HEAD 建分支 `hb-wt/<taskId>`）。非 git 目录或 `worktree.enabled` 未开启时优雅降级为普通执行，并写 ledger 事件说明原因。任务结束后 worktree 保留（产出在 `hb-wt/<taskId>` 分支上，供人工审查合并）；`harness_status` 输出 worktree 提示，`harness_doctor` 新增残留检查（列出现存 worktree 供 `git worktree remove` 手工清理）。
 - **doctor 定时体检** — v0.4.7 的体检工具接上定时器（`doctorSchedule.enabled`，默认开；`doctorSchedule.hour`，默认 8 点 Asia/Shanghai）。存在 error 级检查项时经 `notifyCommand` 推送 `HB_ALERT=doctor_report`（脚本渲染为 `[harness体检]`）；全绿或仅 warn 时只写 ledger 事件。每天最多推送一次。
@@ -136,7 +155,7 @@ harness_status { }                                        // 查进度 / 结果
 - **日报成本行** — 日报新增 `成本：$X` 行（昨日窗口内 cost_total/cost 求和），与 Token 用量并列。按日窗口统计（仅统计报告日期前一天创建的任务）已有测试覆盖；昨日无任务时输出「昨日无任务」。
 - **`hostVersionOverride` 配置键** — 新增可选字符串：设置后 self-check 与 doctor 的宿主版本探测直接使用该值，跳过逐级探测回退。适用于无版本 API 的宿主（如 2026.7.1-2）。
 
-## v0.4.7 新特性
+### v0.4.7 新特性
 
 - **harness_doctor 一键体检** — 五项检查收口成一个工具，人话报告（每项一行结论 + ✅/⚠️/❌ 分级 + 异常修复建议）：adapter 探活健康 / 宿主与 binary 版本探测 / binary 诊断（PATH、悬空符号链接线索，同 harness_list healthDetail）/ 台账健康（SQLite 完整性、WAL 大小、任务统计）/ 配置校验（全部配置键当前值 vs 默认值）。全程只读，单项失败不拖垮整个报告。
 - **告警可行动性改造** — `scripts/hb_notify.sh`：每条告警标题带来源标记（`[harness告警·task-failed]` / `·stall` / `·watchdog` / `·selfcheck`、`[harness通知·task-success]`）；日报新增 `daily_report` 分支（`[harness日报]` 标题直接渲染报告原文），不再掉进 task_failed 分支；裸 `?` 兜底改为显性说明（`(no task id)`、`no exit code (startup failure)` 等）；task_failed 必带失败原因（HB_FAIL_REASON）+ 日志绝对路径 + 查询提示（`详情: harness_status taskId=xxx`）。日报发送方同时补传 `HB_ALERT=daily_report`（生产误报「任务失败 ?·?」双端修复）。
@@ -145,17 +164,17 @@ harness_status { }                                        // 查进度 / 结果
 - **配置零配置可用审计** — 全部配置键确认有合理默认值（不配置也能跑），键/默认值/说明清单见 [docs/config-reference.md](docs/config-reference.md)，`harness_doctor` 配置校验逐键对比当前值与默认值。
 - **代码瘦身** — runner 层去重：base 任务记录构造（`buildBaseTaskRecord`）、时间戳 id 生成（`timestampId`）、prompt 截断、dsh headless 结算/通知收口。
 
-## v0.4.6 新特性
+### v0.4.6 新特性
 
 - **台账日报** — 内置定时器聚合前一日台账（任务总数/成功/失败/成功率/Token 用量/平均与最长耗时/至多 5 条失败明细），在 `dailyReport.hour`（默认 21:00，Asia/Shanghai）经 `notifyCommand` 推送微信友好摘要。配置：`dailyReport.enabled`（默认开）/ `dailyReport.hour`。全链路 fail-open；「当日已发」内存记重。
 - **agent-ops 日志轮转** — 每次写入前检查 ops 日志大小，超过 `agentOpsLogMaxBytes`（默认 10 MB）滚动 `.log → .1 → .2 …`，保留 `agentOpsLogKeep`（默认 7）份。轮转失败静默跳过（fail-open）。
 
-## v0.4.5 新特性
+### v0.4.5 新特性
 
 - **agent-ops 日志 hook** — `before_tool_call` / `after_tool_call` 钩子把 agent 层工具调用（exec / edit / write / apply_patch / harness_run 等）自动打进统一 ops 日志（默认 `<dataDir>/agent-ops.log`，可经 `agentOpsLogFile` 配置），jlog 格式（`[agent-ops] [tool] 摘要 + 耗时`）。exec 记录截断的单行命令，文件工具记录路径，harness_run 记录 harness + taskId + 状态 + 耗时；只读工具（read / ls / grep / glob / memory_search）跳过以控噪。全链路 fail-open：日志失败绝不阻塞工具调用。配置：`agentOpsLogEnabled`（默认开）/ `agentOpsLogFile`。
 - **dsh adapter sdk 配置修复** — 内置 dsh adapter 的 `sdk.provider` 原为 `deepseek-official`，而 modelSync 注入的是 `tokenhub` provider；该不一致此前被 `DSH_PROVIDER` / `DSH_MODEL` 环境变量掩盖，网关重启缺失这些变量时以 `initialize` 失败（`paths[0] undefined`）显形。sdk 配置已对齐 modelSync 的 provider（`tokenhub` / `glm-5.3-flash`）。
 
-## v0.4.4 新特性
+### v0.4.4 新特性
 
 - **taskType 感知默认超时** — 未显式传 `timeoutMs` 时按任务类型取默认：coding → 45 分钟，general/analysis/search → 10 分钟，无 taskType → 10 分钟（保持现状）。可用 `defaultTimeoutByTaskType` 配置覆盖。实际生效值与来源（`explicit` / `taskType_default` / `global_default`）记入台账 task 行（`timeout_ms` / `timeout_source` 列）并记 `timeout_resolved` 事件；cli / dsh / http 三路统一解析。
 - **长任务完成通知** — 成功不再静默：任务时长达到 `successNotifyMinDurationMs`（默认 300000=5 分钟；≤0 禁用）时推送一次性 `HB_ALERT=task_success` 通知（不参与失败节流，同一任务只发一次）。短任务成功维持静默。
@@ -165,7 +184,7 @@ harness_status { }                                        // 查进度 / 结果
 - **opencode 版本探测修复** — 新版 SDK 版本端点为 `GET /global/health`（旧 `/version` 已变成网页 SPA HTML）。探测顺序：显式 `versionPath` → `/global/health` → `/version`，纯文本仅在形似版本时采信；确实拿不到时显性输出「版本探测不可用」而非含糊的「未知」。
 - **dsh 进程判定器** — dsh 超时不再直接判死：先查进程存活——已退 → 按退出码结算（0=success 非 0=failed）；存活但 RPC 连续 N 次探活无响应（默认 3，复用 `sessionCheckMaxRetries`）→ 标记 stalled 并告警（不自动杀进程，人工介入）；恢复响应 → 正常结算。opencode 会话核查判定器与 dsh 进程判定器并列，runner 层只按 transport 调度。
 
-## v0.4.3 新特性
+### v0.4.3 新特性
 
 - **能力路由** — adapter 声明 `capabilities`（如 opencode=`["coding"]`，dsh=`["general","analysis","search"]`）；`harness_run` 支持可选 `taskType`；优先级：显式 harness > taskType 匹配 > 默认。声明式 `routing` 配置支持每规则回退链；每次路由决策写台账。
 - **失败自动重试 + 回退路由** — 失败先在同 harness 重试（可配，默认 1 次），再沿配置的回退链降级。仅基础设施类失败（探活失败/进程启动失败）触发回退；业务失败只告警不降级。
@@ -175,13 +194,13 @@ harness_status { }                                        // 查进度 / 结果
 - **HTTP 任务两级超时** — 替代粗放的总时长杀进程：idle 超时（默认 5 分钟无事件）触发 `GET /session` 核查；running → 重挂 SSE 继续观察；idle → 结算成功；missing → 工作区产出探测（`git status`）标记 `hasOutput`，已完成的产出不会被当垃圾误重派。总时长兜底（默认 2 h）走同一核查流程，绝不盲杀。
 - 新增配置键：`idleTimeoutMs`、`maxDurationMs`、`sessionCheckMaxRetries`、`routing`。
 
-## v0.4.2 新特性
+### v0.4.2 新特性
 
 - **派发自动登记** — `before_tool_call`/`after_tool_call` 双钩子：`harness_run` 派发时自动往 taskboard「🤖 自动登记」段写条目（pending → 绑定 taskId → 终态惰性清理），治承诺悬空，全链路 fail-open。
 - **告警送达兑底** — 失败通知重试穿透（最多 3 次尝试，间隔 3s），微信 20 分钟重连窗口内不再静默丢告警。
 - **观测数据落盘** — 采样器环形缓冲每小时持久化 + 启动恢复 + 网关停止 flush，重启后观测数据不断档。
 
-## v0.4.1 新特性
+### v0.4.1 新特性
 
 - **回合任务注入** — `agent_turn_prepare` hook 每回合注入后台任务清单（无任务零注入），治承诺悬空。
 - **失败主动告警** — 任务失败/超时推微信（`notifyCommand`），per-harness 60s 节流防轰炸，抑制计数并入下一条。
@@ -190,18 +209,20 @@ harness_status { }                                        // 查进度 / 结果
 - **台账自动清理** — `task_event` 保留 30 天自动清理。
 - 新增配置键：`turnPrepareEnabled`、`metricsEnabled`、`eventRetentionDays`、`notifyCommand`。
 
-## v0.4 新特性
+### v0.4 新特性
 
 - **会话透明度状态行** — `message_sending` hook 在每条出站回复末尾强制追加「后台任务：…」状态行。数据源：SQLite 台账 running 任务（pid 存活校验，死进程剔除）+ 可选 markdown 任务台账「进行中」段。AI 手写状态行时尊重原文不重复；`MEDIA:` 指令保持独立末行；`NO_REPLY`/空消息跳过；hook 全链路 fail-open——状态行失败绝不阻断消息发送。
 - 新增配置键：`statusLineEnabled`（默认开）、`taskboardFile`。
 
-## v0.3 新特性
+### v0.3 新特性
 
 - **Transport 抽象** — adapter 可声明 `cli` / `http` / `stdio-rpc` 三种 transport（schema v2；无 transport 字段 = cli，完全向后兼容）。HTTP 探活失败自动回落 cli（台账记 `fallback_used=1`）。
 - **OpenCode HTTP runner** — 直连长驻 `opencode serve`：`POST /session` → `prompt_async` → SSE 事件流 → idle 结算。Last-Event-ID 断点续传 + 指数退避，事件级台账，成本/token 核算，fork 端点支持幂等重试。
 - **事件级 SQLite 台账** — `task` + `task_event` 双表（WAL、`busy_timeout`），旧库自动补列迁移；旧 JSONL 台账只读保留。`harness_status --events <taskId>` 输出完整事件时间线，含成本汇总。
 - **dsh adapter** — DeepSeek Harness 走 stdio JSON-RPC：常驻进程多会话复用、隔离 `DSH_HOME`、对真实二进制做版本协商（`dsh --version`；握手返回的 wire 版本仅记录不参与门禁）、headless NDJSON 兑底。
 - **fork-before-retry** — `harness_run retryOf=<taskId>` 先 fork 失败任务的会话再续跑，重试不污染原会话。
+
+</details>
 
 ## 声明式 Adapter
 
