@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="assets/logo-128.png" width="128" alt="harness-bridge 吉祥物：穿燕尾服的龙虾管家站在聚光灯下，各 harness 专家团环绕" />
-</p>
-
 # openclaw-plugin-harness-bridge
 
 [English](README.md) · 中文
@@ -112,10 +108,6 @@ harness_status { }                                        // 查进度 / 结果
 | `harness_status` | 查询任务台账（状态/退出码/会话 ID/耗时/输出尾部）；v0.4.7 默认摘要模式：一行一任务（taskId/harness/状态/耗时/成本），`summary=false` 返回原始 JSON；v0.4.8 附带 worktree 隔离任务提示；v0.4.11 `events` 查询默认只回最新 50 条事件（`limit` 上限 1000，附 `total`/`truncated`） |
 | `harness_mount` | 把共享知识库目录挂载进 harness（external_directory 放行 + instructions 注入；dry-run/apply，幂等） |
 | `harness_permission` | v0.4.12 — OpenCode 权限 ask 人工批准通道：`action=list` 列出挂起权限请求（requestID/sessionID/权限名/参数详情，尽量映射所属任务 taskId）；`action=reply` 审批（`once` 仅本次放行 / `always` 永久放行 / `reject` 拒绝）。配合 permission_ask 告警使用；挂起超 `permissionAsk.timeoutMs`（默认 30 分钟）自动 reject |
-
-## Logo
-
-龙虾管家吉祥物——AI 助手指挥专家团各司其职。图像产物：`assets/`（128/512/1024 px + 原图）。
 
 ## v0.4.12 新特性
 

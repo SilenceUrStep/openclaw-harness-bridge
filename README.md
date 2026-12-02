@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="assets/logo-128.png" width="128" alt="harness-bridge logo: a butler lobster in a tuxedo on stage, harness cards orbiting around it" />
-</p>
-
 # openclaw-plugin-harness-bridge
 
 Register, configure, delegate and monitor coding-agent harnesses (OpenCode, Claude Code, Codex CLI, …) from your OpenClaw assistant.
@@ -108,10 +104,6 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 | `harness_status` | Query the task ledger (status / exit code / session id / duration / output tail); v0.4.7 summary mode on by default (one line per task: taskId / harness / status / duration / cost), `summary=false` for the raw JSON; v0.4.8 includes a worktree hint for worktree-isolated tasks; v0.4.11 `events` queries return the latest 50 events by default (`limit` up to 1000, plus `total`/`truncated`) |
 | `harness_mount` | Mount a shared knowledge directory into a harness (`external_directory` allow + `instructions` injection; dry-run/apply, idempotent) |
 | `harness_permission` | v0.4.12 — OpenCode permission-ask human-approval channel: `action=list` shows pending permission requests (requestID / sessionID / permission / args digest, mapped to taskIds where possible); `action=reply` approves (`once` / `always`) or rejects. Pairs with the `permission_ask` alert; requests pending beyond `permissionAsk.timeoutMs` (default 30 min) are auto-rejected |
-
-## Logo
-
-The butler lobster mascot — your AI assistant directing a team of expert harnesses, each busy at its own terminal. Artwork: `assets/` (128/512/1024 px + source).
 
 ## What's new in v0.4.12
 
