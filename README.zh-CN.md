@@ -63,7 +63,7 @@ openclaw plugins install /path/to/openclaw-plugin-harness-bridge
 
 ```bash
 openclaw gateway restart
-openclaw plugins inspect harness-bridge --runtime
+openclaw plugins inspect harness-bridge
 ```
 
 最小 `openclaw.json` 配置——只有 `enabled` 也能完整工作（每个配置键都有默认值）：
@@ -378,7 +378,7 @@ npm run deploy           # v0.4.7 — build + 全量测试 + rsync 到 ~/.opencl
 
 ```bash
 openclaw plugins install /path/to/this/plugin
-openclaw plugins inspect harness-bridge --runtime
+openclaw plugins inspect harness-bridge
 ```
 
 ## License

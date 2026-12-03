@@ -61,7 +61,7 @@ Then restart the gateway and verify:
 
 ```bash
 openclaw gateway restart
-openclaw plugins inspect harness-bridge --runtime
+openclaw plugins inspect harness-bridge
 ```
 
 Minimal `openclaw.json` — `enabled` alone is a complete, working setup (every config key has a default):
@@ -381,7 +381,7 @@ Install into your gateway locally:
 
 ```bash
 openclaw plugins install /path/to/this/plugin
-openclaw plugins inspect harness-bridge --runtime
+openclaw plugins inspect harness-bridge
 ```
 
 ## License
