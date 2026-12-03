@@ -7,7 +7,7 @@ vi.mock("node:child_process", () => ({
   spawn: (...args: unknown[]) => spawnMock(...args),
 }));
 
-const { notify, resetNotifyThrottle } = await import("../../src/lib/runner.js");
+const { notify, resetNotifyThrottle } = await import("../../src/runner/runner.js");
 type TaskRecord = Parameters<typeof notify>[1];
 
 function rec(partial: Partial<TaskRecord>): TaskRecord {

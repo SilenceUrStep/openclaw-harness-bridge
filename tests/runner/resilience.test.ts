@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { TaskRecord } from "../../src/core/ledger.js";
 import { Ledger } from "../../src/core/ledger.js";
-import { classifyFailure, orchestrate, type DispatchMeta, type DispatchResult } from "../../src/lib/resilience.js";
+import { classifyFailure, orchestrate, type DispatchMeta, type DispatchResult } from "../../src/runner/resilience.js";
 
 const dirs: string[] = [];
 afterAll(() => {

@@ -214,7 +214,7 @@ describe("wake-agent v0.4.12", () => {
     beforeEach(() => resetWakeAgentState());
 
     it("success 达门槛：notify 送达后注入唤醒；短任务不注入", async () => {
-      const { notify, resetNotifyThrottle } = await import("../../src/lib/runner.js");
+      const { notify, resetNotifyThrottle } = await import("../../src/runner/runner.js");
       resetNotifyThrottle();
       spawnMock.mockReturnValue(childStub());
       notify("echo ok", rec({ id: "w1", status: "success", durationMs: 400_000 }), undefined, { enabled: true });
@@ -228,7 +228,7 @@ describe("wake-agent v0.4.12", () => {
     });
 
     it("failed 节流窗口内被抑制的不注入；窗口外注入一次", async () => {
-      const { notify, resetNotifyThrottle } = await import("../../src/lib/runner.js");
+      const { notify, resetNotifyThrottle } = await import("../../src/runner/runner.js");
       resetNotifyThrottle();
       spawnMock.mockReturnValue(childStub());
       notify("echo ok", rec({ id: "f1", harness: "claude", status: "failed", exitCode: 1 }), undefined, { enabled: true });
@@ -238,7 +238,7 @@ describe("wake-agent v0.4.12", () => {
     });
 
     it("不传 wakeCfg：零注入（既有 runner 测试安全）", async () => {
-      const { notify, resetNotifyThrottle } = await import("../../src/lib/runner.js");
+      const { notify, resetNotifyThrottle } = await import("../../src/runner/runner.js");
       resetNotifyThrottle();
       notify("echo ok", rec({ id: "n1", harness: "gemini", status: "failed", exitCode: 1 }));
       notify("echo ok", rec({ id: "n2", status: "success", durationMs: 400_000 }));

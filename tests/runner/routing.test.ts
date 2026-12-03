@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Adapter, BridgeConfig } from "../../src/core/adapters.js";
-import { resolvePolicy, resolveRoute } from "../../src/lib/routing.js";
+import { resolvePolicy, resolveRoute } from "../../src/runner/routing.js";
 
 const adapters = [
   { id: "opencode", binary: "opencode", capabilities: ["coding"], delegate: { run: ["x"] } },

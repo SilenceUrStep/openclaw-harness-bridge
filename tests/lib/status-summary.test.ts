@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatTaskLine } from "../../src/lib/runner.js";
+import { formatTaskLine } from "../../src/runner/runner.js";
 import type { TaskRecord } from "../../src/core/ledger.js";
 
 function rec(partial: Partial<TaskRecord>): TaskRecord {
