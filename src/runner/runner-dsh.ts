@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { checkHealth, type Adapter } from "../core/adapters.js";
 import { truncate2kb, type Ledger, type LedgerEventType, type TaskRecord, type TimeoutSource } from "../core/ledger.js";
@@ -250,6 +250,40 @@ interface DshEventSink {
   markDone: () => void;
 }
 
+/** v0.4.13 事件 payload → 日志内容摘要（单行可读） */
+function summarizeEventPayload(type: string, payload: unknown): string {
+  const p = (payload ?? {}) as Record<string, unknown>;
+  switch (type) {
+    case "step":
+      return String(p.phase ?? "");
+    case "tool_use":
+      return `tool=${p.tool ?? "?"} state=${p.state ?? "?"}`;
+    case "text":
+      return String(p.text ?? "");
+    case "error":
+      return String(p.message ?? "");
+    case "retry":
+      return `attempt=${p.attempt ?? "?"} reason=${p.reason ?? ""}`;
+    default:
+      return truncate2kb(JSON.stringify(payload ?? {}));
+  }
+}
+
+/**
+ * v0.4.13 任务日志落盘：事件到达即写，`[时间戳] 事件类型: 内容摘要` 单行 appendFileSync
+ * （目录不存在则 recursive 创建；fail-open：写失败仅 console.warn，绝不影响任务执行与台账）。
+ * opencode 侧（runner-http.logEvent）为内联 JSON-lines 实现，格式不同，故此处独立实现。
+ */
+function appendTaskLog(logFile: string | undefined, type: string, payload: unknown): void {
+  if (!logFile) return;
+  try {
+    mkdirSync(path.dirname(logFile), { recursive: true });
+    appendFileSync(logFile, `[${new Date().toISOString()}] ${type}: ${summarizeEventPayload(type, payload)}\n`);
+  } catch (err) {
+    console.warn(`[harness-bridge] 任务日志写入失败（fail-open）: ${(err as Error).message}`);
+  }
+}
+
 function mapDshNotification(msg: RpcMessage, sessionId: string, sink: DshEventSink): void {
   const params = (msg.params ?? {}) as Record<string, unknown>;
   const sid = (params.sessionId as string | undefined) ?? (params.sessionID as string | undefined);
@@ -498,6 +532,7 @@ async function executeDshTask(opts: DshRunOptions, base: TaskRecord): Promise<Ta
       mapDshNotification(m, sessionId, {
         push: (type, payload) => {
           pendingEvents.push({ type, payload, ts: new Date().toISOString() });
+          appendTaskLog(base.logFile, type, payload); // v0.4.13 任务日志落盘（fail-open）
           if (type === "text") {
             const t = (payload as { text?: string }).text;
             if (t) lastText = t;
@@ -620,7 +655,10 @@ export async function runDshHeadless(opts: DshRunOptions, base?: TaskRecord): Pr
         { method: typeof env.method === "string" ? env.method : "session.event", params: env },
         "",
         {
-          push: (type, payload) => events.push({ type, payload, ts: new Date().toISOString() }),
+          push: (type, payload) => {
+            events.push({ type, payload, ts: new Date().toISOString() });
+            appendTaskLog(rec0.logFile, type, payload); // v0.4.13 任务日志落盘（fail-open）
+          },
           setError: (msg) => {
             failReason ??= msg;
           },

@@ -376,3 +376,56 @@ describe("v0.4.4 dsh 进程判定器（超时触发 → 进程存活分流）", 
     expect(types).toContain("session_settled");
   }, 15000);
 });
+
+describe("v0.4.13 dsh 任务日志落盘", () => {
+  it("stdio 路径：任务完成后 logFile 存在且非空，含时间戳行与事件摘要", async () => {
+    const { sdkScript, headlessScript } = writeMockScripts();
+    const adapter = dshAdapter(sdkScript, headlessScript, { version: "0.2.1" });
+    const transport = { command: process.execPath, args: [sdkScript, "--profile", "sdk"] };
+    const opts = makeOpts(adapter, transport);
+    const rec = await runDshTask(opts);
+    expect(rec.status).toBe("success");
+    expect(rec.logFile).toBeDefined();
+    expect(existsSync(rec.logFile as string)).toBe(true);
+    const content = readFileSync(rec.logFile as string, "utf8");
+    expect(content.trim().length).toBeGreaterThan(0);
+    // 时间戳行格式：`[2026-...] 事件类型: 内容摘要`
+    expect(content).toMatch(/^\[\d{4}-\d{2}-\d{2}T[0-9:.]+Z\] step: start$/m);
+    expect(content).toMatch(/^\[\d{4}-\d{2}-\d{2}T[0-9:.]+Z\] tool_use: tool=bash state=completed$/m);
+    expect(content).toMatch(/^\[\d{4}-\d{2}-\d{2}T[0-9:.]+Z\] text: dsh done$/m);
+    expect(content).toMatch(/^\[\d{4}-\d{2}-\d{2}T[0-9:.]+Z\] status: /m);
+  }, 20000);
+
+  it("headless 路径：输出文本出现在 logFile 中", async () => {
+    const { sdkScript, headlessScript } = writeMockScripts();
+    const adapter = dshAdapter(sdkScript, headlessScript);
+    const opts = makeOpts(adapter, { command: "no-such-dsh-binary-xyz" });
+    const rec = await runDshTask(opts);
+    expect(rec.status).toBe("success");
+    expect(rec.fallbackUsed).toBe(true);
+    expect(existsSync(rec.logFile as string)).toBe(true);
+    const content = readFileSync(rec.logFile as string, "utf8");
+    expect(content.trim().length).toBeGreaterThan(0);
+    expect(content).toMatch(/^\[\d{4}-\d{2}-\d{2}T[0-9:.]+Z\] text: headless done$/m);
+  }, 20000);
+
+  it("fail-open：写日志失败（logFile 路径被目录占用）时任务仍正常完成", async () => {
+    const { sdkScript, headlessScript } = writeMockScripts();
+    const adapter = dshAdapter(sdkScript, headlessScript, { version: "0.2.1" });
+    const transport = { command: process.execPath, args: [sdkScript, "--profile", "sdk"] };
+    const opts = makeOpts(adapter, transport, { taskId: "hb_logfail" });
+    // 预建同名目录占用 logFile 路径 → appendFileSync 报 EISDIR
+    mkdirSync(path.join(opts.tasksDir, "hb_logfail.log"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const rec = await runDshTask(opts);
+      expect(rec.status).toBe("success");
+      expect(rec.outputTail).toBe("dsh done");
+      const events = opts.ledger.getEvents(rec.id);
+      expect(events.map((e) => e.type)).toContain("text");
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("任务日志写入失败（fail-open）"));
+    } finally {
+      warn.mockRestore();
+    }
+  }, 20000);
+});
