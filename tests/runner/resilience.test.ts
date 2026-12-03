@@ -301,3 +301,166 @@ describe("orchestrate wait=false（后台重试/降级链）", () => {
     expect(out.fallbackUsed).toBe(true);
   });
 });
+
+describe("v0.4.13 超时重试轻量防御", () => {
+  it("① timeout 失败 + retryAttempts 足够 → 默认跳过重试，skipReason=timeout_no_retry", async () => {
+    const ledger = newLedger();
+    let calls = 0;
+    const out = await orchestrate({
+      ledger,
+      wait: true,
+      initialHarness: "a",
+      retryAttempts: 3,
+      fallbackChain: [],
+      probe: async () => ({ available: true, detail: "" }),
+      isProcessAlive: () => false,
+      dispatch: async () => {
+        calls += 1;
+        return { ok: true, rec: rec("f1", "timeout", "a", "timeout after 600000ms") };
+      },
+    });
+    expect(calls).toBe(1); // 不派发第二次
+    expect(out.attempts).toBe(1);
+    const ev = ledger.getEvents("f1").find((e) => e.type === "retry");
+    expect(ev).toBeTruthy();
+    const payload = ev?.payload as { kind?: string; skipReason?: string; failureKind?: string };
+    expect(payload.kind).toBe("auto_retry_skipped");
+    expect(payload.skipReason).toBe("timeout_no_retry");
+    expect(payload.failureKind).toBe("timeout");
+  });
+
+  it("② timeout 失败 + allowTimeoutRetry=true → 正常重试", async () => {
+    const ledger = newLedger();
+    const calls: DispatchMeta[] = [];
+    const out = await orchestrate({
+      ledger,
+      wait: true,
+      initialHarness: "a",
+      retryAttempts: 1,
+      fallbackChain: [],
+      probe: async () => ({ available: true, detail: "" }),
+      allowTimeoutRetry: true,
+      isProcessAlive: () => false,
+      dispatch: async (_harness, meta) => {
+        calls.push(meta);
+        return calls.length === 1
+          ? { ok: true, rec: rec("f1", "timeout", "a", "timeout after 600000ms") }
+          : { ok: true, rec: rec("f2", "success") };
+      },
+    });
+    expect(calls.length).toBe(2);
+    expect(calls[1]).toMatchObject({ isInitial: false, retryOf: "f1" });
+    expect(out.rec?.id).toBe("f2");
+    expect(out.attempts).toBe(2);
+    const ev = ledger.getEvents("f2").find((e) => e.type === "retry");
+    expect((ev?.payload as { kind?: string }).kind).toBe("auto_retry");
+  });
+
+  it("③ 非 timeout 失败 + 原 pid 已死 → 正常按 retryAttempts 重试（既有行为不回归）", async () => {
+    const ledger = newLedger();
+    let calls = 0;
+    let aliveChecks = 0;
+    const out = await orchestrate({
+      ledger,
+      wait: true,
+      initialHarness: "a",
+      retryAttempts: 1,
+      fallbackChain: [],
+      probe: async () => ({ available: true, detail: "" }),
+      isProcessAlive: () => {
+        aliveChecks += 1;
+        return false;
+      },
+      dispatch: async () => {
+        calls += 1;
+        return calls === 1
+          ? { ok: true, rec: { ...rec("f1", "failed", "a", "模型配额超限"), pid: 4242 } }
+          : { ok: true, rec: rec("f2", "success") };
+      },
+    });
+    expect(aliveChecks).toBe(1); // 重试前查过 pid
+    expect(calls).toBe(2);
+    expect(out.rec?.id).toBe("f2");
+  });
+
+  it("④ 重试前原 pid 存活 → 跳过重试，skipReason=original_still_alive", async () => {
+    const ledger = newLedger();
+    let calls = 0;
+    const out = await orchestrate({
+      ledger,
+      wait: true,
+      initialHarness: "a",
+      retryAttempts: 1,
+      fallbackChain: [],
+      probe: async () => ({ available: true, detail: "" }),
+      isProcessAlive: () => true,
+      dispatch: async () => {
+        calls += 1;
+        return { ok: true, rec: { ...rec("f1", "failed", "a", "模型配额超限"), pid: 4242 } };
+      },
+    });
+    expect(calls).toBe(1); // 原进程活着，不重试避免重叠工作
+    expect(out.attempts).toBe(1);
+    const ev = ledger.getEvents("f1").find((e) => e.type === "retry");
+    expect(ev).toBeTruthy();
+    const payload = ev?.payload as { kind?: string; skipReason?: string; pid?: number };
+    expect(payload.kind).toBe("auto_retry_skipped");
+    expect(payload.skipReason).toBe("original_still_alive");
+    expect(payload.pid).toBe(4242);
+  });
+
+  it("⑤ 原 pid 缺失 → 正常重试", async () => {
+    const ledger = newLedger();
+    let calls = 0;
+    let aliveChecks = 0;
+    const out = await orchestrate({
+      ledger,
+      wait: true,
+      initialHarness: "a",
+      retryAttempts: 1,
+      fallbackChain: [],
+      probe: async () => ({ available: true, detail: "" }),
+      isProcessAlive: () => {
+        aliveChecks += 1;
+        return true;
+      },
+      dispatch: async () => {
+        calls += 1;
+        return calls === 1
+          ? { ok: true, rec: rec("f1", "failed", "a", "模型配额超限") }
+          : { ok: true, rec: rec("f2", "success") };
+      },
+    });
+    expect(aliveChecks).toBe(0); // 无 pid 不查存活
+    expect(calls).toBe(2);
+    expect(out.rec?.id).toBe("f2");
+  });
+
+  it("后台模式：timeout 失败同样跳过自动重试且事件挂原记录", async () => {
+    const ledger = newLedger();
+    ledger.append(rec("r1", "running", "a"));
+    const calls: DispatchMeta[] = [];
+    let onFinal: ((rec: TaskRecord) => void) | undefined;
+    await orchestrate({
+      ledger,
+      wait: false,
+      initialHarness: "a",
+      retryAttempts: 1,
+      fallbackChain: [],
+      probe: async () => ({ available: true, detail: "" }),
+      isProcessAlive: () => false,
+      dispatch: async (_harness, meta) => {
+        calls.push(meta);
+        return { ok: true, rec: rec(calls.length === 1 ? "r1" : "r2", "running") };
+      },
+      setOnFinal: (fn) => {
+        onFinal = fn;
+      },
+    });
+    onFinal?.(rec("r1", "timeout", "a", "timeout after 600000ms"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.length).toBe(1); // 未重新派发
+    const ev = ledger.getEvents("r1").find((e) => e.type === "retry");
+    expect((ev?.payload as { skipReason?: string }).skipReason).toBe("timeout_no_retry");
+  });
+});
