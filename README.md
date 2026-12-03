@@ -346,6 +346,8 @@ Field-level merge (only writes dictionary-provided keys, never touches your hand
 
 ## Development
 
+**Repo layout** (2026-12 module reorg): `src/core/` (data kernel: ledger/adapters/transport/param dict) · `src/runner/` (execution: cli/http/dsh runners + resilience/routing/worktree/permission) · `src/observability/` (metrics sampler/status line/agent-ops log/daily report/self-check/binary diagnose) · `src/lifecycle/` (health watchdog/doctor checks/lost sweep) · `src/assistant/` (turn injection/taskboard auto-log/wake agent/knowledge mount/model sync) · `src/tools/` + `src/config/` (tool definitions and config schema split from the entry) · `src/index.ts` (entry wiring only).
+
 ```bash
 npm install
 npm run plugin:build     # tsc + generate manifest metadata
