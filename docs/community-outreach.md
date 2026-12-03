@@ -104,7 +104,7 @@ MIT, running in production since October. Repo: https://github.com/SilenceUrStep
 #58463 / #62581 / #10010 / #64435 均已关闭+锁定（官方统一指向 ClawHub 插件路径），不可评论——但它们仍是搜索引擎的入口页。
 四个活 issue 的评论都以「生产缓解方案」姿态写（先回应 issue 的具体痛点，再给已验证的插件解法），并标注与上游修复可组合。
 
-**累计投放：10 条评论，覆盖 10 个活跃 issue（含首轮 4 条），全部以 SilenceUrStep 身份。**
+**累计投放：17 条评论，覆盖 16 个活跃 issue，全部以 SilenceUrStep 身份发布。**
 
 **后续观察**：①评论的 reaction（👍）数量 = 痛点共鸣度 ②ClawHub 下载量变化（投放后 1-2 周）③这些 issue 被 OpenClaw 修复关闭时，可在关闭评论中确认 harness-bridge 兼容。
 
@@ -114,3 +114,11 @@ MIT, running in production since October. Repo: https://github.com/SilenceUrStep
 | #200336 Subagent completion held 30 min then discarded | open（held-then-discarded） | [评论](https://github.com/openclaw/openclaw/issues/200336#issuecomment-7370853338) | owed 语义+生命周期无关交付 |
 | #170001 Graceful restart mid-turn wedges the session lane | open（WeChat 通道） | [评论](https://github.com/openclaw/openclaw/issues/170001#issuecomment-7370831063) | 外部台账+lost sweep+唤醒（WeChat 通道场景） |
 | #194403 Helper-completion continuations block conversations（11c） | open | [评论](https://github.com/openclaw/openclaw/issues/194403#issuecomment-7370868257) | 外部台账解除 parent 对网关 completion bookkeeping 的依赖 |
+
+| #155119 final answer lost（truncated-by-retention）+ duplicate settle + deliveryStatus stuck pending（14c） | open | [评论](https://github.com/openclaw/openclaw/issues/155119#issuecomment-7371507492) | 外部台账让结果独立于 deliveryStatus；lost sweep + 唤醒收集 |
+| #209759 Gateway restart 后等待 subagent 的 chat 忽略所有新消息 | open | [评论](https://github.com/openclaw/openclaw/issues/209759#issuecomment-7371514241) | 等待状态外置（ledger 在网关失败域之外）+ lost sweep |
+| #206136 sessions_yield 后 CLI 返回空 ok，subagent 完成后的回复永远到不了 caller（5c） | open | [评论](https://github.com/openclaw/openclaw/issues/206136#issuecomment-7371521180) | 不依赖 caller 收到 yield-resumed 回复：harness_status 可查 |
+| #210948 ACP 300s 语义-stall watchdog 杀长静默 tool call | open | [评论](https://github.com/openclaw/openclaw/issues/210948#issuecomment-7371536950) | 两级超时模式（idle 核查 vs 总时长兜底，check-then-settle 不盲杀）+ 心跳事件 |
+| #210324 Hardening Pack showcase（20 生产修复 + 7 skill） | open（showcase） | [评论](https://github.com/openclaw/openclaw/issues/210324#issuecomment-7371544642) | 互补工作交流（timeout cascade/SQLite cache/权限 ask 三点交集） |
+| #197089 Wake policy FR（quorum/settle window/deadline 替代 per-completion/all-settled） | open（FR，AI agent 代投） | [评论](https://github.com/openclaw/openclaw/issues/197089#issuecomment-7371560398) | +1 并分享 wakeAgent 已实现部分 + 批量 wake 缺失（quorum/settle window）设计注记 |
+| #164241 Yielded subagent completion handoff pending 且 aborted requester announce 后零 wake 尝试 | open | [评论](https://github.com/openclaw/openclaw/issues/164241#issuecomment-7371569629) | wake 从插件发（不经 announce 路径）所以 abort 不抑制 |
