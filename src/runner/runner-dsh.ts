@@ -34,7 +34,7 @@ export interface DshRunOptions {
   timeoutMs: number;
   /** v0.4.4 实际生效超时的来源（resolveTaskTimeout 解析结果，记台账） */
   timeoutSource?: TimeoutSource;
-  /** v0.4.4 成功通知阈值毫秒：任务时长达到阈值才推成功通知；≤0 禁用（默认 300000） */
+  /** v0.4.13 静默死区修复：成功通知阈值毫秒，任务时长达到阈值才推成功通知；≤0 禁用（默认 60000=1 分钟，v0.4.4 起为 300000） */
   successNotifyMinDurationMs?: number;
   /** v0.4.4 进程判定器：连续探活无响应的告警阈值次数（默认 3，与 http sessionCheckMaxRetries 同语义） */
   sessionCheckMaxRetries?: number;

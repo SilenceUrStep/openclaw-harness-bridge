@@ -431,7 +431,7 @@ export interface HttpRunOptions {
   sessionCheckMaxRetries?: number;
   /** v0.4.4 实际生效超时的来源（resolveTaskTimeout 解析结果，记台账） */
   timeoutSource?: TimeoutSource;
-  /** v0.4.4 成功通知阈值毫秒：任务时长达到阈值才推成功通知；≤0 禁用（默认 300000） */
+  /** v0.4.13 静默死区修复：成功通知阈值毫秒，任务时长达到阈值才推成功通知；≤0 禁用（默认 60000=1 分钟，v0.4.4 起为 300000） */
   successNotifyMinDurationMs?: number;
   /** v0.4.12 权限 ask 人工批准通道配置（enabled 默认 true，timeoutMs 挂起超时默认 30 分钟） */
   permissionAsk?: PermissionAskConfig;
