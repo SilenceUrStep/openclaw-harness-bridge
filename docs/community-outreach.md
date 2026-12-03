@@ -104,4 +104,13 @@ MIT, running in production since October. Repo: https://github.com/SilenceUrStep
 #58463 / #62581 / #10010 / #64435 均已关闭+锁定（官方统一指向 ClawHub 插件路径），不可评论——但它们仍是搜索引擎的入口页。
 四个活 issue 的评论都以「生产缓解方案」姿态写（先回应 issue 的具体痛点，再给已验证的插件解法），并标注与上游修复可组合。
 
+**累计投放：10 条评论，覆盖 10 个活跃 issue（含首轮 4 条），全部以 SilenceUrStep 身份。**
+
 **后续观察**：①评论的 reaction（👍）数量 = 痛点共鸣度 ②ClawHub 下载量变化（投放后 1-2 周）③这些 issue 被 OpenClaw 修复关闭时，可在关闭评论中确认 harness-bridge 兼容。
+
+| #44925 Subagent completion silently lost（31c 重量级帖：no retry/no notification/no auto-restart） | open | [评论](https://github.com/openclaw/openclaw/issues/44925#issuecomment-7370806708) | 四层缓解栈：外部台账+lost-sweep+终态唤醒+权限审批（对应帖内 Pattern 1-3） |
+| #204551 Subagent completion results expire instead of staying owed | open（owed 语义帖） | [评论](https://github.com/openclaw/openclaw/issues/204551#issuecomment-7370820181) | 外部台账实现 owed-until-delivered 语义 |
+| #195436 Native completion retirement 11 undelivered notices after parent final | open（批量丢失） | [评论](https://github.com/openclaw/openclaw/issues/195436#issuecomment-7370848545) | 交付确认外置→批量通知收敛为单个 wake |
+| #200336 Subagent completion held 30 min then discarded | open（held-then-discarded） | [评论](https://github.com/openclaw/openclaw/issues/200336#issuecomment-7370853338) | owed 语义+生命周期无关交付 |
+| #170001 Graceful restart mid-turn wedges the session lane | open（WeChat 通道） | [评论](https://github.com/openclaw/openclaw/issues/170001#issuecomment-7370831063) | 外部台账+lost sweep+唤醒（WeChat 通道场景） |
+| #194403 Helper-completion continuations block conversations（11c） | open | [评论](https://github.com/openclaw/openclaw/issues/194403#issuecomment-7370868257) | 外部台账解除 parent 对网关 completion bookkeeping 的依赖 |
