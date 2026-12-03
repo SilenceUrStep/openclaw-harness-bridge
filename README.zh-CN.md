@@ -125,6 +125,10 @@ harness_status { }                                        // 查进度 / 结果
 | `harness_mount` | 把共享知识库目录挂载进 harness（external_directory 放行 + instructions 注入；dry-run/apply，幂等） |
 | `harness_permission` | v0.4.12 — OpenCode 权限 ask 人工批准通道：`action=list` 列出挂起权限请求（requestID/sessionID/权限名/参数详情，尽量映射所属任务 taskId）；`action=reply` 审批（`once` 仅本次放行 / `always` 永久放行 / `reject` 拒绝）。配合 permission_ask 告警使用；挂起超 `permissionAsk.timeoutMs`（默认 30 分钟）自动 reject |
 
+## v0.4.13 新特性
+
+- **首次加载有感引导（可选项）** — 新增 `firstRun.onboarding` 配置键（默认 `false`，交给用户显式开启）。开启后插件首次加载探测 harness 可用性，全部不可用且已配置 `notifyCommand` 时经 `HB_ALERT=onboarding`（内置 `hb_notify.sh`）推送一次 Quick Start 指引。探测完成后写 `<dataDir>/onboarding-done.json` 标记（fail-safe：探测失败也写，网络抖动不反复打扰），标记存在即不再引导。
+
 ## v0.4.12 新特性
 
 - **OpenCode 权限 ask 人工批准通道** — http 任务被权限 ask 挂起时不再无声卡死：runner 在循环内探测挂起权限（`GET /permission`），推送 `HB_ALERT=permission_ask`（每 requestID 一次；`HB_PERMISSION_DETAIL` 携带工具名 + 参数摘要）。新增 `harness_permission` 工具：`action=list` 列出挂起请求（尽量映射所属任务 taskId），`action=reply` 审批（`once` 仅本次放行 / `always` 永久放行）或 `reject` 拒绝。挂起超 `permissionAsk.timeoutMs`（默认 30 分钟）由守护自动 reject 并推一次性 `permission_timeout` 告警。配置：`permissionAsk.enabled`（默认开）/ `permissionAsk.timeoutMs`。

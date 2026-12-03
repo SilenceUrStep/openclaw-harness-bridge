@@ -200,6 +200,16 @@ const configSchema = Type.Object({
       ),
     }),
   ),
+  firstRun: Type.Optional(
+    Type.Object({
+      onboarding: Type.Optional(
+        Type.Boolean({
+          description:
+            "v0.4.13 首次加载有感引导开关，默认 false；开启后插件首次加载探测 harness 可用性，全部不可用时经 notifyCommand 推送 Quick Start 指引（探测完成后写入 <dataDir>/onboarding-done.json 标记，仅引导一次）",
+        }),
+      ),
+    }),
+  ),
   wakeAgent: Type.Optional(
     Type.Object({
       enabled: Type.Optional(

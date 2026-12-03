@@ -186,6 +186,8 @@ export interface BridgeConfig {
   hostVersionOverride?: string;
   /** v0.4.10 观测采样器（enabled 默认 false——不配置则完全不启动采样定时器；archiveDays 归档保留天数默认 30） */
   sampler?: { enabled?: boolean; archiveDays?: number };
+  /** v0.4.13 首次加载有感引导（onboarding 默认 false；true 时首次加载探测 harness，全不可用经 notifyCommand 推 Quick Start 指引，仅一次） */
+  firstRun?: { onboarding?: boolean };
   /** v0.4 出站消息追加后台任务状态行（默认开启，false 关闭） */
   statusLineEnabled?: boolean;
   /** v0.4 markdown taskboard 路径：状态行合并其「进行中」段 + harness_run 自动登记 */
