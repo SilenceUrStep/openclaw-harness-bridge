@@ -41,7 +41,7 @@
       },
       "successNotifyMinDurationMs": {
         "type": "number",
-        "description": "v0.4.4 成功通知阈值毫秒：后台任务时长达到阈值才推 HB_ALERT=task_success 通知；≤0 禁用（默认 300000=5 分钟，短任务成功维持静默）"
+        "description": "v0.4.4 成功通知阈值毫秒：后台任务时长达到阈值才推 HB_ALERT=task_success 通知；≤0 禁用（默认 60000=1 分钟；v0.4.13 静默死区修复，原 300000=5 分钟）"
       },
       "statusLineEnabled": {
         "type": "boolean",

@@ -177,7 +177,7 @@ harness_status { }                                        // 查进度 / 结果
 ### v0.4.4 新特性
 
 - **taskType 感知默认超时** — 未显式传 `timeoutMs` 时按任务类型取默认：coding → 45 分钟，general/analysis/search → 10 分钟，无 taskType → 10 分钟（保持现状）。可用 `defaultTimeoutByTaskType` 配置覆盖。实际生效值与来源（`explicit` / `taskType_default` / `global_default`）记入台账 task 行（`timeout_ms` / `timeout_source` 列）并记 `timeout_resolved` 事件；cli / dsh / http 三路统一解析。
-- **长任务完成通知** — 成功不再静默：任务时长达到 `successNotifyMinDurationMs`（默认 300000=5 分钟；≤0 禁用）时推送一次性 `HB_ALERT=task_success` 通知（不参与失败节流，同一任务只发一次）。短任务成功维持静默。
+- **长任务完成通知** — 成功不再静默：任务时长达到 `successNotifyMinDurationMs`（默认 60000=1 分钟，v0.4.13 静默死区修复；≤0 禁用）时推送一次性 `HB_ALERT=task_success` 通知（不参与失败节流，同一任务只发一次）。短任务成功维持静默。
 - **globalWorkspace 全局兜底工作空间** — 工作区语义反转：编码任务默认在目标项目文件夹（推荐显式传 `cwd`）；不传时用配置的 `globalWorkspace` 兜底；仍未配置则用 serve 进程默认目录（不再兜底插件数据目录）。实际生效 cwd 与来源（`explicit` / `globalWorkspace` / `serve_default`）记入台账 task 行（`cwd` 列）并记 `workspace_resolved` 事件。
 - **告警通道收口** — 告警分发脚本随包分发（`scripts/hb_notify.sh`），机器相关值经环境变量注入（`HB_NOTIFY_TARGET` / `HB_NOTIFY_CHANNEL` / `HB_NOTIFY_BIN`），不再散落外部。详见「告警通道」小节。
 - **WAL 定期 checkpoint** — 台账每小时执行 `PRAGMA wal_checkpoint(TRUNCATE)`（失败 fail-open），防长驻进程 WAL 无限膨胀；`checkpoint` 事件记录 WAL 页数。
@@ -278,7 +278,7 @@ harness_status { }                                        // 查进度 / 结果
 | `defaultTimeoutMs` | 600000 | `harness_run` 默认超时 |
 | `defaultTimeoutByTaskType` | 无 | v0.4.4 — taskType → 默认超时毫秒映射（未显式传 `timeoutMs` 时覆盖内置默认） |
 | `globalWorkspace` | 无 | v0.4.4 — `harness_run` 未传 `cwd` 时的兜底工作空间；未配置则用 serve 进程默认目录 |
-| `successNotifyMinDurationMs` | 300000 | v0.4.4 — 任务时长达到阈值才推成功通知（≤0 禁用） |
+| `successNotifyMinDurationMs` | 60000 | v0.4.4 — 任务时长达到阈值才推成功通知（≤0 禁用）；v0.4.13 默认降为 1 分钟 |
 | `statusLineEnabled` | `true` | v0.4 — 每条出站回复追加后台任务状态行 |
 | `taskboardFile` | 无 | v0.4 — markdown 任务台账「进行中」段并入状态行 |
 | `turnPrepareEnabled` | `true` | v0.4.1 — 每回合注入后台任务清单 |

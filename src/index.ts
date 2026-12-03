@@ -156,8 +156,8 @@ export function resolveEventLimit(raw: unknown): number {
   return typeof raw === "number" && Number.isFinite(raw) && raw >= 1 ? Math.min(Math.floor(raw), 1000) : 50;
 }
 
-/** harness_run 返回体（cli/http 共用，字段与 v0.1 完全兼容，http 额外追加成本/归因字段） */
-function runResponse(rec: TaskRecord, wait: boolean): Record<string, unknown> {
+/** harness_run 返回体（cli/http 共用，字段与 v0.1 完全兼容，http 额外追加成本/归因字段；v0.4.13 支持内联 notes 警告行） */
+export function runResponse(rec: TaskRecord, wait: boolean, notes?: string): Record<string, unknown> {
   if (wait) {
     return {
       taskId: rec.id,
@@ -175,6 +175,7 @@ function runResponse(rec: TaskRecord, wait: boolean): Record<string, unknown> {
       ...(rec.failReason ? { failReason: rec.failReason } : {}),
       ...(rec.forkedFrom ? { forkedFrom: rec.forkedFrom } : {}),
       ...(rec.hasOutput != null ? { hasOutput: rec.hasOutput } : {}),
+      ...(notes ? { notes } : {}),
       ...(rec.cost != null ? { cost: rec.cost } : {}),
       ...(rec.costTotal != null ? { costTotal: rec.costTotal } : {}),
       ...(rec.costInputTokens != null ? { costInputTokens: rec.costInputTokens } : {}),
@@ -196,6 +197,7 @@ function runResponse(rec: TaskRecord, wait: boolean): Record<string, unknown> {
     pid: rec.pid ?? null,
     logFile: rec.logFile ?? null,
     hint: "后台执行中，用 harness_status 查询进度与结果",
+    ...(notes ? { notes } : {}),
     ...(rec.transport ? { transport: rec.transport } : {}),
     ...(rec.fallbackUsed ? { fallbackUsed: true } : {}),
     ...(rec.worktreePath ? { worktreePath: rec.worktreePath, worktreeBranch: rec.worktreeBranch } : {}),

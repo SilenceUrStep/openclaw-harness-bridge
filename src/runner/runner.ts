@@ -62,7 +62,7 @@ export interface RunOptions {
   timeoutMs: number;
   /** v0.4.4 实际生效超时的来源（resolveTaskTimeout 解析结果，记台账） */
   timeoutSource?: TimeoutSource;
-  /** v0.4.4 成功通知阈值毫秒：任务时长达到阈值才推成功通知；≤0 禁用（默认 300000） */
+  /** v0.4.13 静默死区修复：成功通知阈值毫秒，任务时长达到阈值才推成功通知；≤0 禁用（默认 60000=1 分钟，v0.4.4 起为 300000） */
   successNotifyMinDurationMs?: number;
   ledger: Ledger;
   tasksDir: string;
@@ -176,8 +176,38 @@ export function resolveWorkspace(
   return { cwd: undefined, source: "serve_default" };
 }
 
-/** v0.4.4 成功通知阈值默认 5 分钟（短于阈值的成功维持静默） */
-export const DEFAULT_SUCCESS_NOTIFY_MIN_MS = 300_000;
+/**
+ * v0.4.13 静默死区修复：成功通知阈值默认 1 分钟（原 5 分钟）。
+ * wakeAgent 默认关闭时成功通知是编排方唯一的完成信号，5 分钟门槛曾造成
+ * 「5 分钟内完成 → 通知跳过 + agent 不被唤醒」的静默死区，故降为 60s。
+ */
+export const DEFAULT_SUCCESS_NOTIFY_MIN_MS = 60_000;
+
+/**
+ * v0.4.13 静默死区修复：派单时静默预警文案（harness_run 响应内联，纯提示不阻断派发）。
+ * wakeAgent 默认关闭且任务时长可能低于成功通知门槛时，任务完成后编排方
+ * 可能收不到任何完成信号（成功通知被门槛跳过 + agent 不被唤醒）。
+ */
+export const SILENT_DEAD_ZONE_WARNING =
+  "⚠️ 静默风险：此任务完成后编排方可能收不到任何完成信号（wakeAgent 未开启且时长可能低于成功通知门槛）。请同步等待或登记自动跟进。";
+
+/**
+ * v0.4.13 静默死区预警判定（纯函数，派单时刻调用）：
+ * wakeAgent.enabled !== true（默认关闭）且任务为短任务（无预估时长或预估 ≤ 成功通知门槛；
+ * 门槛 ≤0 即禁用成功通知时视为必然静默）→ 返回警告文案，否则 undefined。
+ */
+export function silentDeadZoneWarning(input: {
+  wakeAgentEnabled?: boolean;
+  estimatedDurationMs?: number | null;
+  successNotifyMinDurationMs?: number;
+}): string | undefined {
+  if (input.wakeAgentEnabled === true) return undefined;
+  const threshold = input.successNotifyMinDurationMs ?? DEFAULT_SUCCESS_NOTIFY_MIN_MS;
+  if (threshold <= 0) return SILENT_DEAD_ZONE_WARNING;
+  const estimate = input.estimatedDurationMs;
+  const shortTask = estimate == null || estimate <= threshold;
+  return shortTask ? SILENT_DEAD_ZONE_WARNING : undefined;
+}
 
 /** 时长人性化（成功通知用）：1h2m3s / 2m3s / 3s */
 export function formatDuration(ms: number): string {
@@ -306,7 +336,7 @@ export function notify(
   successNotifyMinDurationMs?: number,
   wakeCfg?: WakeAgentOptions,
 ): void {
-  // v0.4.4 成功通知：任务时长 ≥ 阈值（默认 5 分钟）才推，≤0 禁用
+  // v0.4.13 成功通知：任务时长 ≥ 阈值（默认 1 分钟）才推，≤0 禁用
   if (rec.status === "success") {
     const minMs = successNotifyMinDurationMs ?? DEFAULT_SUCCESS_NOTIFY_MIN_MS;
     if (minMs <= 0) return;

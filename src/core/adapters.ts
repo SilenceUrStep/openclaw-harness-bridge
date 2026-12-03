@@ -153,7 +153,7 @@ export interface BridgeConfig {
   notifyCommand?: string;
   /** v0.4.4 全局兜底工作空间：harness_run 未传 cwd 时用它（再未配置则用 serve 进程默认） */
   globalWorkspace?: string;
-  /** v0.4.4 成功通知阈值毫秒：任务时长达到阈值才推成功通知；≤0 禁用（默认 300000） */
+  /** v0.4.13 静默死区修复：成功通知阈值毫秒，任务时长达到阈值才推成功通知；≤0 禁用（默认 60000=1 分钟，v0.4.4 起为 300000） */
   successNotifyMinDurationMs?: number;
   defaultTimeoutMs?: number;
   /** v0.4.4 taskType → 默认超时毫秒映射（未显式传 timeoutMs 时覆盖内置默认：coding 45min，其余 10min） */

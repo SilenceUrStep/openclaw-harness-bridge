@@ -23,7 +23,7 @@ the same source the `harness_doctor` config check uses (`src/lifecycle/doctor.ts
 | `defaultTimeoutMs` | `600000` | Default `harness_run` timeout ms (when no taskType applies) |
 | `defaultTimeoutByTaskType` | `{coding: 2700000, general/analysis/search: 600000}` | taskType → default timeout ms map (overrides built-ins when `timeoutMs` omitted) |
 | `globalWorkspace` | *(none — serve process cwd is used)* | v0.4.4 fallback workspace when `harness_run` omits `cwd` |
-| `successNotifyMinDurationMs` | `300000` | v0.4.4 notify on success only when duration ≥ threshold (`<=0` disables) |
+| `successNotifyMinDurationMs` | `60000` | notify on success only when duration ≥ threshold (`<=0` disables). v0.4.13 silent-dead-zone fix: default lowered from 300000 (5 min) to 60000 (1 min) — with `wakeAgent.enabled` off, the success notification is the orchestrator's only completion signal for short tasks |
 | `statusLineEnabled` | `true` | v0.4 append a background-tasks status line to every outbound reply |
 | `taskboardFile` | *(none — status line uses the ledger only)* | v0.4 markdown taskboard path (status line merge + auto dispatch logging) |
 | `turnPrepareEnabled` | `true` | v0.4.1 inject running-task list into every agent turn (zero injection when idle) |

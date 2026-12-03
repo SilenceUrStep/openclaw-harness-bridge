@@ -12,7 +12,7 @@ import { wakeAgent } from "../assistant/wake-agent.js";
 import { Type } from "typebox";
 import { expandHome, resolveDataDir, type BridgeConfig } from "../core/adapters.js";
 import { resolveRoute, resolvePolicy } from "../runner/routing.js";
-import { resolveWorkspace } from "../runner/runner.js";
+import { resolveWorkspace, silentDeadZoneWarning } from "../runner/runner.js";
 import { WorktreeDecision, planWorktree, createWorktree } from "../runner/worktree.js";
 import { DispatchMeta, DispatchResult } from "../runner/resilience.js";
 import path from "node:path";
@@ -26,6 +26,25 @@ import { LedgerEvent } from "../core/ledger.js";
 import { processAlive } from "../observability/statusline.js";
 import { summarizeCost } from "../core/ledger.js";
 import { resolveEventLimit } from "../index.js";
+
+/**
+ * v0.4.13 静默死区预警（harness_run 派单响应内联，纯提示不阻断派发）：
+ * 后台派发（wait=false，同步等待无死区）且 wakeAgent.enabled !== true 且任务为短任务
+ * （无预估时长或预估 ≤ 成功通知门槛）→ 返回警告文案，追加在返回体 notes 字段。
+ */
+export function harnessRunSilentWarning(input: {
+  wait: boolean;
+  wakeAgentEnabled?: boolean;
+  successNotifyMinDurationMs?: number;
+  estimatedDurationMs?: number | null;
+}): string | undefined {
+  if (input.wait) return undefined;
+  return silentDeadZoneWarning({
+    wakeAgentEnabled: input.wakeAgentEnabled,
+    estimatedDurationMs: input.estimatedDurationMs,
+    successNotifyMinDurationMs: input.successNotifyMinDurationMs,
+  });
+}
 
 /** 接线层注入的依赖（index.ts tools() 构造；对齐 index.ts 模块级引用） */
 export interface ToolDeps {
@@ -346,7 +365,16 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
               } catch {
                 // 事件写入失败不影响响应
               }
-              return deps.runResponse(outcome.rec, wait);
+              // v0.4.13 静默死区预警：派单时刻暴露「短任务 + wakeAgent 关闭」的完成信号死区（纯提示不阻断）
+              return deps.runResponse(
+                outcome.rec,
+                wait,
+                harnessRunSilentWarning({
+                  wait,
+                  wakeAgentEnabled: cfg.wakeAgent?.enabled,
+                  successNotifyMinDurationMs: cfg.successNotifyMinDurationMs,
+                }),
+              );
             }
             return { error: outcome.error ?? "任务派发失败" };
           },
