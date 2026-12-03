@@ -284,7 +284,17 @@ function notifySuccess(notifyCommand: string, rec: TaskRecord): void {
     HB_TIME: new Date().toISOString(),
   };
   try {
-    spawnSync("bash", ["-c", notifyCommand], { timeout: 15000, encoding: "utf8", env });
+    // v0.4.13 性能：成功通知改异步 fire-and-forget（非关键路径）——
+    // spawnSync 最长阻塞 15s，而成功通知无需重试语义，不值得占住 runner 循环。
+    // 通知失败只写日志（与原 catch 语义一致）。
+    const child = spawn("bash", ["-c", notifyCommand], { timeout: 15000, env, stdio: "ignore" });
+    child.on("error", (err) => {
+      try {
+        console.error(`[harness-bridge] task_success notify failed: ${err.message}`);
+      } catch {
+        // 日志失败静默
+      }
+    });
   } catch {
     // 成功通知失败不重试（非关键路径）
   }

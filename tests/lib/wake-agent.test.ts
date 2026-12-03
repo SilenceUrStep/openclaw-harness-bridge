@@ -218,9 +218,12 @@ describe("wake-agent v0.4.12", () => {
       resetNotifyThrottle();
       spawnMock.mockReturnValue(childStub());
       notify("echo ok", rec({ id: "w1", status: "success", durationMs: 400_000 }), undefined, { enabled: true });
-      expect(spawnMock).toHaveBeenCalledTimes(1);
+      // v0.4.13：成功通知改异步 spawn（+1）+ wakeAgent 注入 spawn（+1）= 2；唤醒注入前的 CLI 探测走 spawnSync
+      expect(spawnMock).toHaveBeenCalledTimes(2);
+      expect(spawnSyncMock).toHaveBeenCalledTimes(1);
       spawnMock.mockClear();
       notify("echo ok", rec({ id: "w2", status: "success", durationMs: 1000 }), undefined, { enabled: true });
+      // 短任务：不通知不唤醒（spawn 0）；重置后 spawnSync 探测也不触发
       expect(spawnMock).not.toHaveBeenCalled();
     });
 
@@ -239,7 +242,9 @@ describe("wake-agent v0.4.12", () => {
       resetNotifyThrottle();
       notify("echo ok", rec({ id: "n1", harness: "gemini", status: "failed", exitCode: 1 }));
       notify("echo ok", rec({ id: "n2", status: "success", durationMs: 400_000 }));
-      expect(spawnMock).not.toHaveBeenCalled();
+      // v0.4.13：failed 走 spawnSync 告警（1），success 走异步 spawn 通知（1）——但零"注入"（无 wakeCfg）
+      expect(spawnSyncMock).toHaveBeenCalledTimes(1);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
     });
   });
 });
