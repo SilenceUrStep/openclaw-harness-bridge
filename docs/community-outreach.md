@@ -88,3 +88,20 @@ MIT, running in production since October. Repo: https://github.com/SilenceUrStep
 | ④ 每逢 OpenClaw release 性能相关文章（senx.ai 等） | 发布后一周内 | 可写"编排插件的性能实践"作为内容营销 |
 
 **防 spam 要点**：三处文案完全不同；都在回应帖子内容而非空推；带具体技术细节和诚实的局限说明（Octopus 有而 harness-bridge 没有的功能也明说了）；不留联系邮箱。
+
+
+---
+
+## 投放执行记录（2026-12-03）
+
+| Issue | 状态 | 评论链接 | 定位 |
+|---|---|---|---|
+| #203425 委派任务网关重启后 stall | open（2026-11 生产痛点：22 次 stall/20 次重启） | [评论](https://github.com/openclaw/openclaw/issues/203425#issuecomment-7370585144) | lost-sweep + ledger + 终态唤醒 = 该 stall 模式的生产缓解方案 |
+| #198307 Delegated child completion 缺 delivery receipt/ACK | open（regression） | [评论](https://github.com/openclaw/openclaw/issues/198307#issuecomment-7370592620) | 网关外独立台账 = ACK 关联的解法 |
+| #117575 Agent 报进度但不继续 multi-step | open | [评论](https://github.com/openclaw/openclaw/issues/117575#issuecomment-7370600068) | wakeAgent 终态唤醒注入 + 外部台账 |
+| #160990 subagent 运行时丢失 live progress | open | [评论](https://github.com/openclaw/openclaw/issues/160990#issuecomment-7370607744) | message_sending 状态行 hook 的数据源模式 |
+
+#58463 / #62581 / #10010 / #64435 均已关闭+锁定（官方统一指向 ClawHub 插件路径），不可评论——但它们仍是搜索引擎的入口页。
+四个活 issue 的评论都以「生产缓解方案」姿态写（先回应 issue 的具体痛点，再给已验证的插件解法），并标注与上游修复可组合。
+
+**后续观察**：①评论的 reaction（👍）数量 = 痛点共鸣度 ②ClawHub 下载量变化（投放后 1-2 周）③这些 issue 被 OpenClaw 修复关闭时，可在关闭评论中确认 harness-bridge 兼容。
