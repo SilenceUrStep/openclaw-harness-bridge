@@ -1,6 +1,6 @@
 # RFC: openclaw-harness-bridge — 从 OpenClaw 编排多个编码 Agent Harness
 
-> 状态：草案 v0.1 · 作者：李冠华 & Jarvis（生产环境验证后起草）
+> Status: draft v0.1 · Authors: Liguanhua & Jarvis (drafted after production validation)
 > 目标读者：OpenClaw 社区、多 harness 用户、潜在共建者
 
 ## 1. 背景与动机

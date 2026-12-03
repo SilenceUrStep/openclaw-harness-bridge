@@ -1,6 +1,6 @@
 # RFC v0.3: harness-bridge — 从 CLI 编排到 SDK 级管理
 
-> 状态：草案 · 作者：李冠华 & Jarvis · 日期：2026-10-16
+> Status: draft · Authors: Liguanhua & Jarvis · 2026-10-16
 > 前置：v0.1 RFC（docs/RFC.md）已落地为 v0.1/v0.2 并发布 ClawHub（4+1 工具、4 adapter、参数字典同步）
 > 本文基于对 OpenCode v1.18.10 与 DeepSeek Harness (dsh) 0.2.1-alpha.3 的源码级分析，定义 v0.3 演进设计
 
