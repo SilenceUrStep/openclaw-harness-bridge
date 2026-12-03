@@ -17,12 +17,13 @@ describe("MetricsSampler", () => {
     }
   });
 
-  it("heapPressure 返回百分比且不超 100", () => {
+  it("heapPressure 返回百分比且不超 100（低占用时可四舍五入为 0）", () => {
     const s = new MetricsSampler();
     s.start();
     try {
       const p = s.heapPressure(85);
-      expect(p.usedPct).toBeGreaterThan(0);
+      // 大内存机器/新版 Node 默认堆上限大（如 4.2GB），低占用时 round 后可为 0 —— 合法值
+      expect(p.usedPct).toBeGreaterThanOrEqual(0);
       expect(p.usedPct).toBeLessThanOrEqual(100);
       expect(typeof p.pressured).toBe("boolean");
     } finally {
