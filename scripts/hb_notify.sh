@@ -17,6 +17,7 @@
 #   doctor_report:         HB_DETAIL (anomaly digest) / HB_TIME (v0.4.8 scheduled doctor check)
 #   permission_ask:        HB_TASK_ID / HB_SESSION_ID / HB_REQUEST_ID / HB_PERMISSION_DETAIL / HB_TIME (v0.4.12)
 #   permission_timeout:    HB_TASK_ID / HB_SESSION_ID / HB_REQUEST_ID / HB_PERMISSION_DETAIL / HB_TIME (v0.4.12)
+#   onboarding:            HB_NOTIFY (quick start text) / HB_TIME (v0.4.13 first-run onboarding)
 # v0.4.7: every alert carries a source marker ([harness告警·type]); bare `?` fallbacks replaced
 # with explicit placeholders; task_failed always renders fail reason + absolute log path +
 # follow-up hint; suppressed alerts list the suppressed task ids, not just a count.
@@ -69,6 +70,11 @@ ${HB_PERMISSION_DETAIL:-(no detail)}
 会话: ${HB_SESSION_ID:-(no session id)}
 请求: ${HB_REQUEST_ID:-(no request id)}
 ${HB_PERMISSION_DETAIL:-(no detail)}
+时间: ${HB_TIME:-(unknown time)}"
+    ;;
+  onboarding)
+    MSG="[harness指引·onboarding] 首次加载体检
+${HB_NOTIFY:-(no quick start text)}
 时间: ${HB_TIME:-(unknown time)}"
     ;;
   task_success)

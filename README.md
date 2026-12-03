@@ -123,6 +123,10 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 | `harness_mount` | Mount a shared knowledge directory into a harness (`external_directory` allow + `instructions` injection; dry-run/apply, idempotent) |
 | `harness_permission` | v0.4.12 — OpenCode permission-ask human-approval channel: `action=list` shows pending permission requests (requestID / sessionID / permission / args digest, mapped to taskIds where possible); `action=reply` approves (`once` / `always`) or rejects. Pairs with the `permission_ask` alert; requests pending beyond `permissionAsk.timeoutMs` (default 30 min) are auto-rejected |
 
+## What's new in v0.4.13
+
+- **First-run onboarding (opt-in)** — new `firstRun.onboarding` config key (default `false`). When enabled, the first plugin load probes harness availability; if **zero** harnesses are available and `notifyCommand` is set, a Quick Start guide is pushed once (`HB_ALERT=onboarding` → bundled `hb_notify.sh`). A `<dataDir>/onboarding-done.json` marker (fail-safe: also written on probe failure) guarantees the guide fires at most once.
+
 ## What's new in v0.4.12
 
 - **OpenCode permission-ask human-approval channel** — http tasks blocked on a permission ask no longer hang silently: the runner probes pending permissions (`GET /permission`) during its loop and pushes `HB_ALERT=permission_ask` (once per requestID; `HB_PERMISSION_DETAIL` carries the tool name + args digest). The new `harness_permission` tool lists pending requests (`action=list`, mapped to taskIds where possible) and approves (`reply=once` / `always`) or rejects (`reply=reject`) them. A guard daemon auto-rejects requests pending beyond `permissionAsk.timeoutMs` (default 30 min) with a one-shot `permission_timeout` alert. Config: `permissionAsk.enabled` (default on) / `permissionAsk.timeoutMs`.

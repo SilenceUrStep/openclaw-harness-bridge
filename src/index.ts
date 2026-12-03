@@ -82,6 +82,7 @@ import {
 import { probeAllAdapters, probeAvailability } from "./lifecycle/health.js";
 import { renderDoctorReport, runDoctor } from "./lifecycle/doctor.js";
 import { HealthWatchdog } from "./lifecycle/watchdog.js";
+import { runOnboarding } from "./lifecycle/onboarding.js";
 import { startupVersionCheck, type HostVersionApi } from "./observability/selfcheck.js";
 
 /** v0.4.1 进程内观测采样器（模块级单例，register 时启动） */
@@ -254,6 +255,8 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
       eventRetentionDays?: number;
       /** v0.4.10 观测采样器开关（默认 false，不配置则采样器完全不启动） */
       sampler?: { enabled?: boolean; archiveDays?: number };
+      /** v0.4.13 首次加载有感引导开关（默认 false） */
+      firstRun?: { onboarding?: boolean };
     };
     const dataDir = resolveDataDir(cfg);
     const ledgerDbPath = path.join(dataDir, "ledger.db");
@@ -411,6 +414,17 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
       });
     } catch {
       // ignore
+    }
+
+    // v0.4.13 首次加载有感引导（异步 fire-and-forget，不阻塞加载、失败不影响主功能）
+    if (cfg.firstRun?.onboarding === true) {
+      try {
+        void runOnboarding(cfg).catch(() => {
+          // 引导失败不影响主功能
+        });
+      } catch {
+        // ignore
+      }
     }
 
     // v0.4.3 定时探活 + 状态变化告警（默认开启，间隔 5 分钟）

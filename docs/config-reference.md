@@ -19,7 +19,7 @@ the same source the `harness_doctor` config check uses (`src/lifecycle/doctor.ts
 | `dataDir` | `~/.openclaw/harness-bridge` | Data directory (SQLite ledger / task logs / user adapters) |
 | `adaptersDir` | `<dataDir>/adapters` | Extra adapter directory (same-name file overrides a built-in) |
 | `paramsFile` | built-in `params/model_params.json` | Model parameter dictionary JSON path |
-| `notifyCommand` | *(none — alert & daily-report push disabled, everything else runs)* | Shell command executed on task finish / alerts. v0.4.8 event types: `task_failed` (default) / `task_success` / `task_stall` / `health_change` / `selfcheck` / `daily_report` / `doctor_report`; v0.4.12 adds `permission_ask` / `permission_timeout` |
+| `notifyCommand` | *(none — alert & daily-report push disabled, everything else runs)* | Shell command executed on task finish / alerts. v0.4.8 event types: `task_failed` (default) / `task_success` / `task_stall` / `health_change` / `selfcheck` / `daily_report` / `doctor_report`; v0.4.12 adds `permission_ask` / `permission_timeout`; v0.4.13 adds `onboarding` |
 | `defaultTimeoutMs` | `600000` | Default `harness_run` timeout ms (when no taskType applies) |
 | `defaultTimeoutByTaskType` | `{coding: 2700000, general/analysis/search: 600000}` | taskType → default timeout ms map (overrides built-ins when `timeoutMs` omitted) |
 | `globalWorkspace` | *(none — serve process cwd is used)* | v0.4.4 fallback workspace when `harness_run` omits `cwd` |
@@ -55,6 +55,7 @@ the same source the `harness_doctor` config check uses (`src/lifecycle/doctor.ts
 | `hostVersionOverride` | *(none — auto-detect via api / `OPENCLAW_VERSION` env / `openclaw` package.json)* | v0.4.8 pin the host version reported by self-check / doctor, skipping the feature-detect fallback chain (for hosts without a version API) |
 | `sampler.enabled` | `false` | v0.4.10 in-process metrics sampler switch (default off = no sampling timer started at all); when on, samples memory / event-loop p99 every minute with daily archiving |
 | `sampler.archiveDays` | `30` | v0.4.10 sampler daily-archive retention days (expired archive files are auto-cleaned) |
+| `firstRun.onboarding` | `false` | v0.4.13 first-run onboarding switch (opt-in, default off). When `true`, the first plugin load probes harness availability via `probeAllAdapters`; if **zero** harnesses are available and `notifyCommand` is set, a Quick Start guide is pushed once (`HB_ALERT=onboarding`). A marker file `<dataDir>/onboarding-done.json` (`{ ts, harnessProbe }`) is written after every first probe — including failed ones (fail-safe: no repeated nagging on network jitter); once the marker exists, onboarding never fires again |
 
 Adapter credentials are not plugin config: e.g. the OpenCode HTTP transport reads
 `OPENCODE_SERVER_USERNAME` / `OPENCODE_SERVER_PASSWORD` from the gateway environment.
