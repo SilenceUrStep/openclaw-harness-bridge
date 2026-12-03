@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HttpTransport } from "../../src/lib/transport.js";
+import type { HttpTransport } from "../../src/core/transport.js";
 import {
   DEFAULT_PERMISSION_ASK_TIMEOUT_MS,
   describePermission,

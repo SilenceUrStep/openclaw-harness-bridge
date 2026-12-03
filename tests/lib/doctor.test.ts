@@ -12,7 +12,7 @@ import {
   type DoctorReport,
 } from "../../src/lib/doctor.js";
 import type { AdapterStatus } from "../../src/lib/health.js";
-import type { BridgeConfig } from "../../src/lib/adapters.js";
+import type { BridgeConfig } from "../../src/core/adapters.js";
 
 const dirs: string[] = [];
 
@@ -111,7 +111,7 @@ describe("doctor 台账检查（v0.4.7）", () => {
   });
 
   it("有任务 → 统计各状态数量", async () => {
-    const { openLedgerAt, closeAllLedgers } = await import("../../src/lib/ledger.js");
+    const { openLedgerAt, closeAllLedgers } = await import("../../src/core/ledger.js");
     const cfg = { dataDir: "/tmp/opencode/doctor-ledger" } as BridgeConfig;
     const ledger = openLedgerAt("/tmp/opencode/doctor-ledger/ledger.db");
     ledger.append({ id: "t1", harness: "opencode", status: "success" });
@@ -184,7 +184,7 @@ describe("doctor worktree 残留检查（v0.4.8）", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hb-doc-wt-"));
     dirs.push(dir);
     mkdirSync(path.join(dir, "worktrees", "20260101T000000Z_ab12"), { recursive: true });
-    const { openLedgerAt, closeAllLedgers } = await import("../../src/lib/ledger.js");
+    const { openLedgerAt, closeAllLedgers } = await import("../../src/core/ledger.js");
     const ledger = openLedgerAt(path.join(dir, "ledger.db"));
     ledger.append({ id: "hb_20260101T000000Z_ab12", harness: "opencode", status: "success" });
     await ledger.close();
@@ -201,7 +201,7 @@ describe("doctor worktree 残留检查（v0.4.8）", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hb-doc-wt-"));
     dirs.push(dir);
     mkdirSync(path.join(dir, "worktrees", "20260101T000000Z_cd34"), { recursive: true });
-    const { openLedgerAt, closeAllLedgers } = await import("../../src/lib/ledger.js");
+    const { openLedgerAt, closeAllLedgers } = await import("../../src/core/ledger.js");
     const ledger = openLedgerAt(path.join(dir, "ledger.db"));
     ledger.append({ id: "hb_20260101T000000Z_cd34", harness: "opencode", status: "running" });
     await ledger.close();

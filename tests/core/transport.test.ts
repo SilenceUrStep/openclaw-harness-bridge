@@ -1,8 +1,8 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Adapter } from "../../src/lib/adapters.js";
-import { cliFallbackOf, checkVersionGate, compareSemver, parseSemver, probeHttpHealth, resolveTransport } from "../../src/lib/transport.js";
+import type { Adapter } from "../../src/core/adapters.js";
+import { cliFallbackOf, checkVersionGate, compareSemver, parseSemver, probeHttpHealth, resolveTransport } from "../../src/core/transport.js";
 
 let server: Server;
 let baseUrl = "";

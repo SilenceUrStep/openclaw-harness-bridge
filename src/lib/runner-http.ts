@@ -18,7 +18,7 @@
 import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
-import type { Adapter } from "./adapters.js";
+import type { Adapter } from "../core/adapters.js";
 import {
   truncate2kb,
   type Ledger,
@@ -26,8 +26,8 @@ import {
   type TaskRecord,
   type TaskStatus,
   type TimeoutSource,
-} from "./ledger.js";
-import { buildHttpHeaders, type HttpTransport } from "./transport.js";
+} from "../core/ledger.js";
+import { buildHttpHeaders, type HttpTransport } from "../core/transport.js";
 import {
   describePermission,
   fetchPendingPermissions,

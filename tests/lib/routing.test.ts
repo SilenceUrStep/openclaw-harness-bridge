@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Adapter, BridgeConfig } from "../../src/lib/adapters.js";
+import type { Adapter, BridgeConfig } from "../../src/core/adapters.js";
 import { resolvePolicy, resolveRoute } from "../../src/lib/routing.js";
 
 const adapters = [

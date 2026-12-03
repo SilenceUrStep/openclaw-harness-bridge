@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi, beforeEach } from "vitest";
 import { buildDailyReport } from "../../src/lib/daily-report.js";
-import { Ledger, type TaskRecord } from "../../src/lib/ledger.js";
+import { Ledger, type TaskRecord } from "../../src/core/ledger.js";
 
 const spawnMock = vi.fn();
 vi.mock("node:child_process", () => ({

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { Ledger, summarizeCost, truncate2kb, type TaskRecord, type TaskStatus } from "../../src/lib/ledger.js";
+import { Ledger, summarizeCost, truncate2kb, type TaskRecord, type TaskStatus } from "../../src/core/ledger.js";
 
 const dirs: string[] = [];
 

@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { Adapter } from "../../src/lib/adapters.js";
-import { Ledger } from "../../src/lib/ledger.js";
+import type { Adapter } from "../../src/core/adapters.js";
+import { Ledger } from "../../src/core/ledger.js";
 import { extractSessionId, fillTemplate, newTaskId, runTask } from "../../src/lib/runner.js";
 
 const dirs: string[] = [];

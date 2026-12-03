@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import type { BridgeConfig } from "./adapters.js";
+import type { BridgeConfig } from "../core/adapters.js";
 import { probeAllAdapters, type AdapterStatus } from "./health.js";
-import type { Ledger, LedgerEventType } from "./ledger.js";
+import type { Ledger, LedgerEventType } from "../core/ledger.js";
 
 /**
  * v0.4.3 定时探活 + 状态变化告警：

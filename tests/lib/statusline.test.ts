@@ -11,7 +11,7 @@ import {
   processAlive,
   taskboardRunningItems,
 } from "../../src/lib/statusline.js";
-import { openLedgerAt } from "../../src/lib/ledger.js";
+import { openLedgerAt } from "../../src/core/ledger.js";
 
 describe("formatStatusLine", () => {
   it("无任务", () => {

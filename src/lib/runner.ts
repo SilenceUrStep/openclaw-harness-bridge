@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, openSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { Adapter } from "./adapters.js";
-import type { Ledger, TaskRecord, TaskStatus, TimeoutSource, WorkspaceSource } from "./ledger.js";
+import type { Adapter } from "../core/adapters.js";
+import type { Ledger, TaskRecord, TaskStatus, TimeoutSource, WorkspaceSource } from "../core/ledger.js";
 import { classifyFailure, failureAdvice } from "./resilience.js";
 import type { WakeAgentOptions } from "./wake-agent.js";
 import { wakeAgent } from "./wake-agent.js";

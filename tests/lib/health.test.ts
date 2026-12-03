@@ -3,9 +3,9 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { Adapter, BridgeConfig } from "../../src/lib/adapters.js";
+import type { Adapter, BridgeConfig } from "../../src/core/adapters.js";
 import { probeAdapterStatus, probeAvailability } from "../../src/lib/health.js";
-import { fetchHttpVersion, type HttpTransport } from "../../src/lib/transport.js";
+import { fetchHttpVersion, type HttpTransport } from "../../src/core/transport.js";
 
 const dirs: string[] = [];
 afterAll(() => {

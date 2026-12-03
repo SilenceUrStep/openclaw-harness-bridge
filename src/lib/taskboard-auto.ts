@@ -1,5 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { expandHome } from "./adapters.js";
+import { expandHome } from "../core/adapters.js";
 
 /**
  * v0.4.2 before_tool_call 自动登记：harness_run 派发时自动往 taskboard.md

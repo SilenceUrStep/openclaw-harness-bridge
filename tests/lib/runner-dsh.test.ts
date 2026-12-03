@@ -2,8 +2,8 @@ import { createRequire } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import type { Adapter } from "../../src/lib/adapters.js";
-import { Ledger, type TaskRecord } from "../../src/lib/ledger.js";
+import type { Adapter } from "../../src/core/adapters.js";
+import { Ledger, type TaskRecord } from "../../src/core/ledger.js";
 import { adjudicateDshTimeout, closeAllDshProcesses, runDshTask, type DshRunOptions } from "../../src/lib/runner-dsh.js";
 
 const require = createRequire(import.meta.url);

@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { Adapter } from "../../src/lib/adapters.js";
-import { Ledger } from "../../src/lib/ledger.js";
+import type { Adapter } from "../../src/core/adapters.js";
+import { Ledger } from "../../src/core/ledger.js";
 import {
   resolveTaskTimeout,
   resolveWorkspace,

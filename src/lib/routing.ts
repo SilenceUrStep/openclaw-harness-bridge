@@ -1,4 +1,4 @@
-import type { Adapter, BridgeConfig, RoutingConfig } from "./adapters.js";
+import type { Adapter, BridgeConfig, RoutingConfig } from "../core/adapters.js";
 
 export type RouteReason = "explicit" | "rule" | "capability" | "default" | "default-unmatched";
 

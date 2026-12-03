@@ -1,18 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import type { TaskRecord } from "./ledger.js";
+import type { TaskRecord } from "../core/ledger.js";
 
 /**
  * v0.4.12 任务完成唤醒 agent（openclaw system event 注入）配置。
  * 终态通知送达后追加一条单行唤醒文本，提示编排 agent 先用 message 工具向用户发确认、再用 harness_status 查收并收口。
  */
-export interface WakeAgentOptions {
-  /** 是否启用（默认 true；接线层对未配置项兜底为开启） */
-  enabled?: boolean;
-  /** openclaw 注入的探测/执行超时（毫秒，默认 15000） */
-  timeoutMs?: number;
-  /** v0.4.12 注入目标会话 key（如 agent:main:openclaw-weixin:direct:xxx）；缺省不传 = openclaw 默认 main session，保持向后兼容 */
-  sessionKey?: string;
-}
+import type { WakeAgentOptions } from "../core/types.js";
+export type { WakeAgentOptions };
 
 /** v0.4.12 默认注入超时：与既有通知通道 timeout 保持一致 */
 export const DEFAULT_WAKE_TIMEOUT_MS = 15000;

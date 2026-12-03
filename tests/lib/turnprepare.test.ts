@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { buildTurnContext } from "../../src/lib/turnprepare.js";
-import { openLedgerAt, closeAllLedgers } from "../../src/lib/ledger.js";
+import { openLedgerAt, closeAllLedgers } from "../../src/core/ledger.js";
 
 const dirs: string[] = [];
 
