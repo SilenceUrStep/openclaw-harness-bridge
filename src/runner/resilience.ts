@@ -1,4 +1,5 @@
 import type { Ledger, TaskRecord } from "../core/ledger.js";
+import { processAlive } from "../observability/statusline.js";
 
 /**
  * v0.4.3 失败自动重试 + 降级路由状态机。
@@ -9,6 +10,13 @@ import type { Ledger, TaskRecord } from "../core/ledger.js";
  *   在重试耗尽后沿 fallback 链降级接管；业务性失败（任务本身报错）不降级只告警。
  * - 超时类失败（failReason 含 timeout）的告警/事件附建议「任务过大请拆分」。
  * - 全程写事件台账（retry / fallback 事件挂到对应任务记录上），可区分首次失败/重试/降级接管。
+ *
+ * v0.4.13 超时重试轻量防御：
+ * - timeout 类失败默认跳过自动重试（allowTimeoutRetry 显式开启才重试），跳过时记
+ *   auto_retry_skipped（skipReason=timeout_no_retry）事件——超时后原进程可能仍在运行，
+ *   自动重试会重叠工作。
+ * - 自动重试派发前查台账原任务 pid：原进程仍存活则跳过重试
+ *   （skipReason=original_still_alive），pid 缺失或已死才正常重试。
  */
 
 export interface DispatchMeta {
@@ -66,6 +74,10 @@ export interface OrchestrateDeps {
   dispatch: (harnessId: string, meta: DispatchMeta) => Promise<DispatchResult>;
   /** 后台模式：注册终态回调（runner 的 onFinal 路由到这里） */
   setOnFinal?: (fn: (rec: TaskRecord) => void) => void;
+  /** timeout 类失败是否允许自动重试（默认 false：超时后原进程可能仍在运行，重试会重叠工作） */
+  allowTimeoutRetry?: boolean;
+  /** 重试防御：原任务 pid 存活检测（注入便于测试；默认 statusline 的 processAlive） */
+  isProcessAlive?: (pid: number) => boolean;
 }
 
 const nowIso = (): string => new Date().toISOString();
@@ -81,6 +93,8 @@ function attachEvent(ledger: Ledger, taskId: string, type: string, payload: unkn
 interface Decision {
   action: "retry" | "fallback" | "stop";
   nextHarness?: string;
+  /** 自动重试被跳过的原因（timeout_no_retry / original_still_alive） */
+  skipReason?: string;
   /** 待挂到下一次派发记录上的决策事件 */
   event?: { type: string; payload: unknown };
 }
@@ -114,6 +128,47 @@ async function decide(
   const reason = rec ? (rec.failReason ?? rec.error ?? rec.status) : (dispatchError ?? "未知错误");
   const advice = failureAdvice(kind);
   if (state.attempt <= deps.retryAttempts) {
+    // v0.4.13 防御一：timeout 类失败默认跳过自动重试（超时后原进程可能仍在运行）
+    if (kind === "timeout" && !deps.allowTimeoutRetry) {
+      return {
+        action: "stop",
+        skipReason: "timeout_no_retry",
+        event: {
+          type: "retry",
+          payload: {
+            kind: "auto_retry_skipped",
+            skipReason: "timeout_no_retry",
+            failureKind: kind,
+            attempt: state.attempt,
+            harness: state.harness,
+            originTaskId: rec?.id ?? null,
+            reason,
+            ...(advice ? { advice } : {}),
+          },
+        },
+      };
+    }
+    // v0.4.13 防御二：重试前查原任务 pid，原进程仍存活则跳过重试避免重叠工作
+    const originPid = rec?.pid;
+    if (originPid != null && (deps.isProcessAlive ?? processAlive)(originPid)) {
+      return {
+        action: "stop",
+        skipReason: "original_still_alive",
+        event: {
+          type: "retry",
+          payload: {
+            kind: "auto_retry_skipped",
+            skipReason: "original_still_alive",
+            failureKind: kind,
+            attempt: state.attempt,
+            harness: state.harness,
+            originTaskId: rec?.id ?? null,
+            pid: originPid,
+            reason,
+          },
+        },
+      };
+    }
     state.attempt += 1;
     return {
       action: "retry",
