@@ -45,10 +45,10 @@ import {
   resolveTaskTimeout,
   resolveWorkspace,
   runTask,
-} from "./lib/runner.js";
-import { runHttpTask } from "./lib/runner-http.js";
-import { runDshTask } from "./lib/runner-dsh.js";
-import { describePermission, fetchPendingPermissions, replyPermission } from "./lib/permission.js";
+} from "./runner/runner.js";
+import { runHttpTask } from "./runner/runner-http.js";
+import { runDshTask } from "./runner/runner-dsh.js";
+import { describePermission, fetchPendingPermissions, replyPermission } from "./runner/permission.js";
 import {
   cliFallbackOf,
   probeHttpHealth,
@@ -67,14 +67,14 @@ import { logAgentOps, shouldLogAgentOps } from "./lib/agent-ops-log.js";
 import { registerDailyReport } from "./lib/daily-report.js";
 import { registerDoctorSchedule } from "./lib/doctor-schedule.js";
 import { registerLostSweeper } from "./lib/lost-sweep.js";
-import { createWorktree, planWorktree, type WorktreeDecision } from "./lib/worktree.js";
-import { resolvePolicy, resolveRoute } from "./lib/routing.js";
+import { createWorktree, planWorktree, type WorktreeDecision } from "./runner/worktree.js";
+import { resolvePolicy, resolveRoute } from "./runner/routing.js";
 import {
   orchestrate,
   type DispatchMeta,
   type DispatchResult,
   type OrchestrationOutcome,
-} from "./lib/resilience.js";
+} from "./runner/resilience.js";
 import { probeAllAdapters, probeAvailability } from "./lib/health.js";
 import { renderDoctorReport, runDoctor } from "./lib/doctor.js";
 import { HealthWatchdog } from "./lib/watchdog.js";

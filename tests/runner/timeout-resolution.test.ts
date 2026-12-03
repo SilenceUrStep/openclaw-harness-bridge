@@ -9,7 +9,7 @@ import {
   resolveWorkspace,
   runTask,
   TASK_TYPE_DEFAULT_TIMEOUT_MS,
-} from "../../src/lib/runner.js";
+} from "../../src/runner/runner.js";
 
 const dirs: string[] = [];
 const ledgers: Ledger[] = [];

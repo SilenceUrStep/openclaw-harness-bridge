@@ -17,7 +17,7 @@ import {
   runHttpTask,
   truncateText,
   type HttpRunOptions,
-} from "../../src/lib/runner-http.js";
+} from "../../src/runner/runner-http.js";
 import type { HttpTransport } from "../../src/core/transport.js";
 
 const dirs: string[] = [];

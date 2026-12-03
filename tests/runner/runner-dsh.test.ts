@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import type { Adapter } from "../../src/core/adapters.js";
 import { Ledger, type TaskRecord } from "../../src/core/ledger.js";
-import { adjudicateDshTimeout, closeAllDshProcesses, runDshTask, type DshRunOptions } from "../../src/lib/runner-dsh.js";
+import { adjudicateDshTimeout, closeAllDshProcesses, runDshTask, type DshRunOptions } from "../../src/runner/runner-dsh.js";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require("node:sqlite");

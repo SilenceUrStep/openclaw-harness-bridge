@@ -6,7 +6,7 @@ import { diagnoseBinary } from "./diagnose.js";
 import { openDriverSync } from "../core/ledger.js";
 import { probeAllAdapters, type AdapterStatus } from "./health.js";
 import { detectHostVersion, type HostVersionApi } from "./selfcheck.js";
-import { listWorktreeTaskIds, worktreeDir } from "./worktree.js";
+import { listWorktreeTaskIds, worktreeDir } from "../runner/worktree.js";
 
 /**
  * v0.4.7 一键体检（harness_doctor）：检查项收口成一个工具，输出人话体检报告——

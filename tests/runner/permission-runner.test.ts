@@ -6,8 +6,8 @@ import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { Adapter } from "../../src/core/adapters.js";
 import { Ledger } from "../../src/core/ledger.js";
-import { resetPermissionAlerts } from "../../src/lib/runner.js";
-import { runHttpTask, type HttpRunOptions } from "../../src/lib/runner-http.js";
+import { resetPermissionAlerts } from "../../src/runner/runner.js";
+import { runHttpTask, type HttpRunOptions } from "../../src/runner/runner-http.js";
 import type { HttpTransport } from "../../src/core/transport.js";
 
 /**

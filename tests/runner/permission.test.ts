@@ -13,7 +13,7 @@ import {
   replyPermission,
   resolvePermissionAskConfig,
   type PendingPermissionRequest,
-} from "../../src/lib/permission.js";
+} from "../../src/runner/permission.js";
 
 // ── sendPermissionAlert（runner.ts）：child_process mock（vitest hoist，同 notify-throttle.test.ts 模式）──
 const spawnMock = vi.fn();
@@ -21,7 +21,7 @@ vi.mock("node:child_process", () => ({
   spawnSync: vi.fn(),
   spawn: (...args: unknown[]) => spawnMock(...args),
 }));
-const { sendPermissionAlert, resetPermissionAlerts } = await import("../../src/lib/runner.js");
+const { sendPermissionAlert, resetPermissionAlerts } = await import("../../src/runner/runner.js");
 
 const dirs: string[] = [];
 

@@ -10,7 +10,7 @@ import {
   planWorktree,
   worktreeDir,
   WORKTREE_BRANCH_PREFIX,
-} from "../../src/lib/worktree.js";
+} from "../../src/runner/worktree.js";
 
 const dirs: string[] = [];
 

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { listAdapters, resolveDataDir, type BridgeConfig } from "../core/adapters.js";
 import type { Ledger } from "../core/ledger.js";
-import { runTask } from "./runner.js";
+import { runTask } from "../runner/runner.js";
 
 /**
  * v0.4.3 宿主版本感知 + 升级自检：
