@@ -23,7 +23,7 @@ beforeEach(() => {
   spawnSyncMock.mockReturnValue({ status: 0 });
 });
 
-const { buildWakeText, wakeAgent, resetWakeAgentState, extractTargetFromSessionKey } = await import("../../src/lib/wake-agent.js");
+const { buildWakeText, wakeAgent, resetWakeAgentState, extractTargetFromSessionKey } = await import("../../src/assistant/wake-agent.js");
 
 describe("wake-agent v0.4.12", () => {
   describe("buildWakeText 唤醒文本", () => {

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Adapter } from "../src/core/adapters.js";
-import { mountAdapterKnowledge } from "../src/lib/mount.js";
+import { mountAdapterKnowledge } from "../../src/assistant/mount.js";
 
 function makeAdapter(configFile: string, withMount = true): Adapter {
   return {

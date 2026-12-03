@@ -10,7 +10,7 @@ import {
   ledgerRunningItems,
   processAlive,
   taskboardRunningItems,
-} from "../../src/lib/statusline.js";
+} from "../../src/observability/statusline.js";
 import { openLedgerAt } from "../../src/core/ledger.js";
 
 describe("formatStatusLine", () => {

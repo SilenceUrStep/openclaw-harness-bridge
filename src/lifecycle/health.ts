@@ -1,6 +1,6 @@
 import type { Adapter, BridgeConfig } from "../core/adapters.js";
 import { checkHealth, getAdapter, listAdapters } from "../core/adapters.js";
-import { diagnoseBinary } from "./diagnose.js";
+import { diagnoseBinary } from "../observability/diagnose.js";
 import {
   checkVersionGate,
   cliFallbackOf,

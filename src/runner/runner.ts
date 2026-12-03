@@ -4,8 +4,8 @@ import path from "node:path";
 import type { Adapter } from "../core/adapters.js";
 import type { Ledger, TaskRecord, TaskStatus, TimeoutSource, WorkspaceSource } from "../core/ledger.js";
 import { classifyFailure, failureAdvice } from "./resilience.js";
-import type { WakeAgentOptions } from "../lib/wake-agent.js";
-import { wakeAgent } from "../lib/wake-agent.js";
+import type { WakeAgentOptions } from "../assistant/wake-agent.js";
+import { wakeAgent } from "../assistant/wake-agent.js";
 
 /** v0.4.7 时间戳 id 生成（taskId / dsh sessionId 共用）：hb_20260101T000000Z_ab12 */
 export function timestampId(prefix: string, randLen = 4, now: Date = new Date()): string {

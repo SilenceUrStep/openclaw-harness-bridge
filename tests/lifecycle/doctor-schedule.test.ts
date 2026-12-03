@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Ledger } from "../../src/core/ledger.js";
-import { shanghaiNow } from "../../src/lib/daily-report.js";
-import type { DoctorReport } from "../../src/lib/doctor.js";
+import { shanghaiNow } from "../../src/observability/daily-report.js";
+import type { DoctorReport } from "../../src/lifecycle/doctor.js";
 import {
   DOCTOR_TASK_ID,
   registerDoctorSchedule,
   resetDoctorScheduleForTest,
   runScheduledDoctorOnce,
-} from "../../src/lib/doctor-schedule.js";
+} from "../../src/lifecycle/doctor-schedule.js";
 
 const spawnMock = vi.fn();
 vi.mock("node:child_process", () => ({

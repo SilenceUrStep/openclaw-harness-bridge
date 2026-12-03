@@ -2,7 +2,7 @@ import { describe, expect, it, afterAll } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { beijingTimestamp, logAgentOps, shouldLogAgentOps } from "../../src/lib/agent-ops-log.js";
+import { beijingTimestamp, logAgentOps, shouldLogAgentOps } from "../../src/observability/agent-ops-log.js";
 
 const dirs: string[] = [];
 

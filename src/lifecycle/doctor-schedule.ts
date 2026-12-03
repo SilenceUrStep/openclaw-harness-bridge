@@ -3,7 +3,7 @@ import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import type { BridgeConfig } from "../core/adapters.js";
 import { runDoctor, type DoctorReport } from "./doctor.js";
 import type { Ledger } from "../core/ledger.js";
-import { shanghaiNow } from "./daily-report.js";
+import { shanghaiNow } from "../observability/daily-report.js";
 
 /**
  * v0.4.8 doctor 定时体检：每天固定时刻（Asia/Shanghai，默认 8 点）自动跑一次

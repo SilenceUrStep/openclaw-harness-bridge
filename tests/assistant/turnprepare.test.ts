@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { buildTurnContext } from "../../src/lib/turnprepare.js";
+import { buildTurnContext } from "../../src/assistant/turnprepare.js";
 import { openLedgerAt, closeAllLedgers } from "../../src/core/ledger.js";
 
 const dirs: string[] = [];

@@ -1,5 +1,5 @@
 import type { Ledger, TaskRecord } from "../core/ledger.js";
-import { processAlive } from "./statusline.js";
+import { processAlive } from "../observability/statusline.js";
 
 /**
  * v0.4.8 running 残留定时清扫：gateway 重启会让后台任务永远停在 status=running

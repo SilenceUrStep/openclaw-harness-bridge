@@ -1,5 +1,5 @@
-import type { StatusLineSources, RunningItem } from "./statusline.js";
-import { ledgerRunningItems, taskboardRunningItems } from "./statusline.js";
+import type { StatusLineSources, RunningItem } from "../observability/statusline.js";
+import { ledgerRunningItems, taskboardRunningItems } from "../observability/statusline.js";
 
 /**
  * v0.4.1 会话透明度补全：agent_turn_prepare 每回合注入后台任务清单。

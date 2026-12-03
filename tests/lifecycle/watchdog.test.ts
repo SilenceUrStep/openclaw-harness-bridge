@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BridgeConfig } from "../../src/core/adapters.js";
-import type { AdapterStatus } from "../../src/lib/health.js";
+import type { AdapterStatus } from "../../src/lifecycle/health.js";
 import { Ledger } from "../../src/core/ledger.js";
 
 const spawnMock = vi.fn();
@@ -12,7 +12,7 @@ vi.mock("node:child_process", () => ({
   spawnSync: vi.fn(),
 }));
 
-const { HealthWatchdog, WATCHDOG_TASK_ID } = await import("../../src/lib/watchdog.js");
+const { HealthWatchdog, WATCHDOG_TASK_ID } = await import("../../src/lifecycle/watchdog.js");
 
 const dirs: string[] = [];
 afterAll(() => {

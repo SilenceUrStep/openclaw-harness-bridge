@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { Adapter, BridgeConfig } from "../../src/core/adapters.js";
-import { probeAdapterStatus, probeAvailability } from "../../src/lib/health.js";
+import { probeAdapterStatus, probeAvailability } from "../../src/lifecycle/health.js";
 import { fetchHttpVersion, type HttpTransport } from "../../src/core/transport.js";
 
 const dirs: string[] = [];

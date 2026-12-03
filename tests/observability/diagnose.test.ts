@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { diagnoseBinary } from "../../src/lib/diagnose.js";
+import { diagnoseBinary } from "../../src/observability/diagnose.js";
 
 const dirs: string[] = [];
 const savedPath = process.env.PATH;

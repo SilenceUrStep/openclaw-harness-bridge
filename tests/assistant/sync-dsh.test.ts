@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { load } from "js-yaml";
 import type { Adapter } from "../../src/core/adapters.js";
 import type { ParamDict } from "../../src/core/params.js";
-import { generateDshPatch, switchDshDefaultModel, syncDshPatch } from "../../src/lib/sync.js";
+import { generateDshPatch, switchDshDefaultModel, syncDshPatch } from "../../src/assistant/sync.js";
 
 const dirs: string[] = [];
 

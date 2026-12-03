@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi, beforeEach } from "vitest";
-import { buildDailyReport } from "../../src/lib/daily-report.js";
+import { buildDailyReport } from "../../src/observability/daily-report.js";
 import { Ledger, type TaskRecord } from "../../src/core/ledger.js";
 
 const spawnMock = vi.fn();
@@ -140,7 +140,7 @@ describe("registerDailyReport 推送类型标记（v0.4.7）", () => {
   });
 
   it("推送时 env 带 HB_ALERT=daily_report，不再掉进 task_failed 分支", async () => {
-    const { registerDailyReport } = await import("../../src/lib/daily-report.js");
+    const { registerDailyReport } = await import("../../src/observability/daily-report.js");
     const dir = mkdtempSync(path.join(tmpdir(), "hb-daily-push-"));
     dirs.push(dir);
     const l = new Ledger(path.join(dir, "ledger.db"));
