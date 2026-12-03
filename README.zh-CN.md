@@ -23,6 +23,18 @@ OpenClaw 官方已提供接入外部 agent 的插件面——**Agent Harness 插
 
 边界是刻意设计的：某个 harness 需要原生会话运行时接入时，那属于官方 Agent Harness 面的职责——harness-bridge 不越界，继续留在任务级编排。
 
+## 这是给谁的（Who is this for）
+
+**本插件解决的是重度用户的多 harness 编排问题**——当你的 OpenClaw 助手背后同时跑着 2 个以上 coding agent（OpenCode + Claude Code + Codex CLI 混编），并且：
+
+- **跨天/后台长任务**：派出去的任务要跑几十分钟到几小时，人不能一直盯着——需要台账跟踪、完成告警、失败归因
+- **多 harness 混编**：不同任务路由给不同 agent（编码给 opencode、分析给 dsh），需要统一的健康探活和模型配置同步
+- **团队/生产环境**：需要成本与 token 核算、任务历史可审计、worktree 隔离保护主分支、权限 ask 人工审批
+
+如果你只是**单 harness 串行使用**，OpenClaw 内置的 subagents / Lobster 已经够用，不需要本插件——装了反而是负担。
+
+> 社区背景：这个缺口是真实的——[openclaw#62581](https://github.com/openclaw/openclaw/issues/62581)（persistent agent 间委派缺失）、[#64435](https://github.com/openclaw/openclaw/issues/64435)（多 coding agent supervisor 缺失）、[#58463](https://github.com/openclaw/openclaw/issues/58463)（用户被迫用 shell 脚本 + SOUL.md hack 造脆弱桥接）。HN 上的行业共鸣："It overwhelms everyone's ability to keep track of what it's doing"——多 agent 状态跟踪是行业级裂缝，harness-bridge 的事件级台账 + 终态唤醒就是为填这个裂缝。
+
 ## 亮点
 
 - **声明式 adapter** — 一个 JSON 文件接入新 harness，零插件代码改动（内置：`opencode` 生产验证 / `claude-code`、`codex` 社区 stub / `echo` 联调示例）
