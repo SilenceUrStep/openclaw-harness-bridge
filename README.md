@@ -137,7 +137,12 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 
 ## What's new in v0.4.13
 
+- **Silent dead-zone fix (success notify + dispatch warning)** — success notify threshold lowered from 5 min to **1 min** (`successNotifyMinDurationMs` default `60000`; with `wakeAgent.enabled` off, the success notification is the orchestrator's only completion signal for short tasks). Background dispatches (`harness_run` with `wait=false`) now emit a `notes` warning at dispatch time when `wakeAgent` is off and the task may finish below the notify threshold, so the dead zone is surfaced when dispatching — not discovered silently after completion.
 - **First-run onboarding (opt-in)** — new `firstRun.onboarding` config key (default `false`). When enabled, the first plugin load probes harness availability; if **zero** harnesses are available and `notifyCommand` is set, a Quick Start guide is pushed once (`HB_ALERT=onboarding` → bundled `hb_notify.sh`). A `<dataDir>/onboarding-done.json` marker (fail-safe: also written on probe failure) guarantees the guide fires at most once.
+- **dsh task log persisting** — ledger rows referenced `<dataDir>/tasks/<taskId>.log` but dsh runners never wrote to the file (real bug). Both dsh paths (stdio SDK event stream + headless fallback) now append every event as `[timestamp] type: summary` lines; write failures are fail-open (warn only).
+- **Timeout retry lightweight guard** — auto-retry now skips `timeout` failures by default (`allowTimeoutRetry` to opt back in) and checks the original task pid via `processAlive` before re-dispatching (`skipReason=original_still_alive`), preventing overlapping work after timeouts. Both guards record `auto_retry_skipped` ledger events.
+- **task_success notify made async** — success notifications no longer block the runner loop up to 15 s (`spawnSync` → fire-and-forget `spawn`); failure alerts keep their synchronous retry semantics.
+- **Codebase restructure** — src/lib split into six domains (`core` / `runner` / `lifecycle` / `observability` / `assistant` / `tools` + `config`), tests moved to `tests/` mirroring the domains, entrypoint slimmed 1379 → 543 lines. Pure moves + import fixes, no behavior change.
 
 ## What's new in v0.4.12
 

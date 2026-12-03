@@ -139,7 +139,12 @@ harness_status { }                                        // 查进度 / 结果
 
 ## v0.4.13 新特性
 
+- **静默死区修复（成功通知 + 派单预警）** — 成功通知门槛默认从 5 分钟降为 **1 分钟**（`successNotifyMinDurationMs` 默认 `60000`；`wakeAgent.enabled` 关闭时成功通知是编排方对短任务唯一的完成信号）。后台派发（`harness_run` 传 `wait=false`）在 `wakeAgent` 关闭且任务可能低于通知门槛完成时，派单时刻即在返回体 `notes` 内联静默风险警告——死区在派单时暴露，而不是完成后才静默发现。
 - **首次加载有感引导（可选项）** — 新增 `firstRun.onboarding` 配置键（默认 `false`，交给用户显式开启）。开启后插件首次加载探测 harness 可用性，全部不可用且已配置 `notifyCommand` 时经 `HB_ALERT=onboarding`（内置 `hb_notify.sh`）推送一次 Quick Start 指引。探测完成后写 `<dataDir>/onboarding-done.json` 标记（fail-safe：探测失败也写，网络抖动不反复打扰），标记存在即不再引导。
+- **dsh 任务日志落盘** — 台账 task 行登记 `<dataDir>/tasks/<taskId>.log` 但 dsh 执行器从未写入（真 bug 收口）。dsh 两条路径（stdio SDK 事件流 + headless 兜底）现在每事件追加 `[时间戳] 类型: 摘要` 单行日志；写失败 fail-open 仅 warn。
+- **超时重试轻量防御** — 自动重试默认跳过 `timeout` 类失败（`allowTimeoutRetry` 显式开启才重试），且重试派发前经 `processAlive` 检查原任务 pid（`skipReason=original_still_alive` 跳过），杜绝超时后重叠工作。两项防御均记 `auto_retry_skipped` 台账事件。
+- **task_success 通知异步化** — 成功通知不再阻塞 runner 循环最长 15 秒（`spawnSync` → fire-and-forget `spawn`）；失败告警保持同步重试语义不变。
+- **代码库分域重构** — src/lib 拆为六域（`core` / `runner` / `lifecycle` / `observability` / `assistant` / `tools` + `config`），测试迁移至 `tests/` 按域镜像，入口瘦身 1379 → 543 行。纯移动 + import 修复，无行为变更。
 
 ## v0.4.12 新特性
 
