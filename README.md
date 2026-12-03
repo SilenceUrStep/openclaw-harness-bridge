@@ -21,6 +21,18 @@ OpenClaw ships official plugin surfaces for integrating external agents — **Ag
 
 The boundary is deliberate: when a harness needs native session-runtime integration, that belongs to the official Agent Harness surface — harness-bridge stays out of its way and keeps orchestrating at the task level.
 
+## Who is this for
+
+**This plugin targets heavy users running multi-harness fleets** — when your OpenClaw assistant orchestrates 2+ coding agents behind the scenes (OpenCode + Claude Code + Codex CLI mixed) and:
+
+- **Cross-day / background long tasks**: delegated work runs tens of minutes to hours — you need a ledger, completion alerts, and failure attribution instead of watching terminals
+- **Mixed harness fleet**: route tasks by capability (coding → OpenCode, analysis → DSH), with unified health probing and model-config sync
+- **Team / production use**: cost & token accounting, auditable task history, worktree isolation for the main branch, human-in-the-loop permission approvals
+
+If you run a **single harness serially**, OpenClaw's built-in subagents / Lobster are enough — this plugin would be overhead.
+
+> Community context: this gap is real — [openclaw#62581](https://github.com/openclaw/openclaw/issues/62581) (missing delegation between persistent agents), [#64435](https://github.com/openclaw/openclaw/issues/64435) (missing supervisor for multiple coding agents), [#58463](https://github.com/openclaw/openclaw/issues/58463) (users forced to build fragile shell-script + SOUL.md bridges). HN resonance: *"It overwhelms everyone's ability to keep track of what it's doing"* — multi-agent state tracking is an industry-level gap; harness-bridge's event-level ledger + terminal-state wake is built to fill it.
+
 ## Highlights
 
 - **Declarative adapters** — onboard a harness with one JSON file, zero plugin code changes (built-ins: `opencode` production-verified, `claude-code`/`codex` community stubs, `echo` smoke-test)
