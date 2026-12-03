@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import type { TaskRecord } from "../../src/lib/ledger.js";
-import { Ledger } from "../../src/lib/ledger.js";
+import type { TaskRecord } from "../../src/core/ledger.js";
+import { Ledger } from "../../src/core/ledger.js";
 import { classifyFailure, orchestrate, type DispatchMeta, type DispatchResult } from "../../src/lib/resilience.js";
 
 const dirs: string[] = [];

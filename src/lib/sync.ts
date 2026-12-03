@@ -13,7 +13,7 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expandHome, type Adapter, type DshModelSyncConfig } from "./adapters.js";
+import { expandHome, type Adapter, type DshModelSyncConfig } from "../core/adapters.js";
 import {
   isSkipped,
   matchParams,
@@ -21,7 +21,7 @@ import {
   walkPointer,
   type ParamDict,
   type ParamEntry,
-} from "./params.js";
+} from "../core/params.js";
 
 export interface SyncModelChange {
   provider: string;

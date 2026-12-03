@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Adapter } from "../src/lib/adapters.js";
-import type { ParamDict } from "../src/lib/params.js";
+import type { Adapter } from "../src/core/adapters.js";
+import type { ParamDict } from "../src/core/params.js";
 import { syncAdapterModels } from "../src/lib/sync.js";
 
 function makeAdapter(configFile: string): Adapter {

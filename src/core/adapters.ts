@@ -3,8 +3,7 @@ import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PermissionAskConfig } from "./permission.js";
-import type { WakeAgentOptions } from "./wake-agent.js";
+import type { PermissionAskConfig, WakeAgentOptions } from "./types.js";
 
 /** 插件包根目录（本文件编译后在 dist/lib/，回退两级到包根） */
 export const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");

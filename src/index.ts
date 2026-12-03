@@ -36,8 +36,8 @@ import {
   listAdapters,
   resolveDataDir,
   type BridgeConfig,
-} from "./lib/adapters.js";
-import { Ledger, openLedgerAt, summarizeCost, type LedgerEvent, type TaskRecord } from "./lib/ledger.js";
+} from "./core/adapters.js";
+import { Ledger, openLedgerAt, summarizeCost, type LedgerEvent, type TaskRecord } from "./core/ledger.js";
 import {
   extractSessionId,
   fillTemplate,
@@ -55,8 +55,8 @@ import {
   resolveTransport,
   type HttpTransport,
   type StdioRpcTransport,
-} from "./lib/transport.js";
-import { loadParamDict } from "./lib/params.js";
+} from "./core/transport.js";
+import { loadParamDict } from "./core/params.js";
 import { switchDefaultModel, syncAdapterModels, syncDshPatch, switchDshDefaultModel } from "./lib/sync.js";
 import { mountAdapterKnowledge } from "./lib/mount.js";
 import { appendStatusLine, buildStatusLine, processAlive } from "./lib/statusline.js";

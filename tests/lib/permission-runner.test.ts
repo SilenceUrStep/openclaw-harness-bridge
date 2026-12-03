@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import type { Adapter } from "../../src/lib/adapters.js";
-import { Ledger } from "../../src/lib/ledger.js";
+import type { Adapter } from "../../src/core/adapters.js";
+import { Ledger } from "../../src/core/ledger.js";
 import { resetPermissionAlerts } from "../../src/lib/runner.js";
 import { runHttpTask, type HttpRunOptions } from "../../src/lib/runner-http.js";
-import type { HttpTransport } from "../../src/lib/transport.js";
+import type { HttpTransport } from "../../src/core/transport.js";
 
 /**
  * v0.4.12 权限 ask 人工批准通道：runner-http 集成测试（真实 child_process + mock OpenCode server）。

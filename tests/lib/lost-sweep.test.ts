@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { Ledger, type TaskRecord } from "../../src/lib/ledger.js";
+import { Ledger, type TaskRecord } from "../../src/core/ledger.js";
 import { registerLostSweeper, sweepLostTasks } from "../../src/lib/lost-sweep.js";
 
 const dirs: string[] = [];

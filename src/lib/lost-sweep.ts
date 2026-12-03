@@ -1,4 +1,4 @@
-import type { Ledger, TaskRecord } from "./ledger.js";
+import type { Ledger, TaskRecord } from "../core/ledger.js";
 import { processAlive } from "./statusline.js";
 
 /**

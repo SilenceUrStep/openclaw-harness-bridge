@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Ledger } from "../../src/lib/ledger.js";
+import { Ledger } from "../../src/core/ledger.js";
 import { shanghaiNow } from "../../src/lib/daily-report.js";
 import type { DoctorReport } from "../../src/lib/doctor.js";
 import {

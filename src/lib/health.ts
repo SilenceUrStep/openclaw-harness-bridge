@@ -1,5 +1,5 @@
-import type { Adapter, BridgeConfig } from "./adapters.js";
-import { checkHealth, getAdapter, listAdapters } from "./adapters.js";
+import type { Adapter, BridgeConfig } from "../core/adapters.js";
+import { checkHealth, getAdapter, listAdapters } from "../core/adapters.js";
 import { diagnoseBinary } from "./diagnose.js";
 import {
   checkVersionGate,
@@ -10,7 +10,7 @@ import {
   type HttpTransport,
   type TransportKind,
   type VersionGate,
-} from "./transport.js";
+} from "../core/transport.js";
 
 /** v0.4.3 共享探活结果（harness_list 输出结构，供定时探活/自检/降级探测复用） */
 export interface AdapterStatus {

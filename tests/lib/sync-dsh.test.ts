@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { load } from "js-yaml";
-import type { Adapter } from "../../src/lib/adapters.js";
-import type { ParamDict } from "../../src/lib/params.js";
+import type { Adapter } from "../../src/core/adapters.js";
+import type { ParamDict } from "../../src/core/params.js";
 import { generateDshPatch, switchDshDefaultModel, syncDshPatch } from "../../src/lib/sync.js";
 
 const dirs: string[] = [];

@@ -1,10 +1,10 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { checkHealth, type Adapter } from "./adapters.js";
-import { truncate2kb, type Ledger, type LedgerEventType, type TaskRecord, type TimeoutSource } from "./ledger.js";
+import { checkHealth, type Adapter } from "../core/adapters.js";
+import { truncate2kb, type Ledger, type LedgerEventType, type TaskRecord, type TimeoutSource } from "../core/ledger.js";
 import { buildBaseTaskRecord, newTaskId, notify, sendStallAlert, timestampId } from "./runner.js";
-import { checkVersionGate } from "./transport.js";
+import { checkVersionGate } from "../core/transport.js";
 import type { WakeAgentOptions } from "./wake-agent.js";
 
 /** RFC §4.1 事件线界：单行 8KB / 单事件 32KB，超限截断并带标记 */

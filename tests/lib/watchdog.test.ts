@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BridgeConfig } from "../../src/lib/adapters.js";
+import type { BridgeConfig } from "../../src/core/adapters.js";
 import type { AdapterStatus } from "../../src/lib/health.js";
-import { Ledger } from "../../src/lib/ledger.js";
+import { Ledger } from "../../src/core/ledger.js";
 
 const spawnMock = vi.fn();
 vi.mock("node:child_process", () => ({

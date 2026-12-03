@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TaskRecord } from "../../src/lib/ledger.js";
+import type { TaskRecord } from "../../src/core/ledger.js";
 
 const spawnSyncMock = vi.fn();
 const spawnMock = vi.fn();

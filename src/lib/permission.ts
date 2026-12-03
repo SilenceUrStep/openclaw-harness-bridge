@@ -1,4 +1,4 @@
-import { buildHttpHeaders, type HttpTransport } from "./transport.js";
+import { buildHttpHeaders, type HttpTransport } from "../core/transport.js";
 
 /**
  * v0.4.12 权限 ask 人工批准通道（OpenCode http transport 专用）。
@@ -14,12 +14,8 @@ import { buildHttpHeaders, type HttpTransport } from "./transport.js";
 /** 默认挂起超时毫秒：30 分钟（超时自动 reject，防止任务永久悬挂） */
 export const DEFAULT_PERMISSION_ASK_TIMEOUT_MS = 1_800_000;
 
-export interface PermissionAskConfig {
-  /** 默认 true，false 关闭探测/告警/守护全链路 */
-  enabled?: boolean;
-  /** 挂起超时毫秒，默认 1800000（30 分钟），超时自动 POST reject 并推 permission_timeout 告警 */
-  timeoutMs?: number;
-}
+import type { PermissionAskConfig } from "../core/types.js";
+export type { PermissionAskConfig };
 
 /** 解析 permissionAsk 配置：未配置字段回落默认值（enabled 默认开，timeoutMs 默认 30 分钟） */
 export function resolvePermissionAskConfig(cfg?: PermissionAskConfig): Required<PermissionAskConfig> {

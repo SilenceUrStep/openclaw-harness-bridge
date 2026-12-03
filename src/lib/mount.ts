@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { expandHome, type Adapter } from "./adapters.js";
-import { setAtPath, walkPointer } from "./params.js";
+import { expandHome, type Adapter } from "../core/adapters.js";
+import { setAtPath, walkPointer } from "../core/params.js";
 import { backupAndWrite } from "./sync.js";
 
 export interface MountChange {

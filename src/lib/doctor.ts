@@ -1,9 +1,9 @@
 import { statSync } from "node:fs";
 import path from "node:path";
-import type { BridgeConfig } from "./adapters.js";
-import { resolveDataDir } from "./adapters.js";
+import type { BridgeConfig } from "../core/adapters.js";
+import { resolveDataDir } from "../core/adapters.js";
 import { diagnoseBinary } from "./diagnose.js";
-import { openDriverSync } from "./ledger.js";
+import { openDriverSync } from "../core/ledger.js";
 import { probeAllAdapters, type AdapterStatus } from "./health.js";
 import { detectHostVersion, type HostVersionApi } from "./selfcheck.js";
 import { listWorktreeTaskIds, worktreeDir } from "./worktree.js";

@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import type { BridgeConfig } from "./adapters.js";
+import type { BridgeConfig } from "../core/adapters.js";
 import { runDoctor, type DoctorReport } from "./doctor.js";
-import type { Ledger } from "./ledger.js";
+import type { Ledger } from "../core/ledger.js";
 import { shanghaiNow } from "./daily-report.js";
 
 /**

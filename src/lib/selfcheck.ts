@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { listAdapters, resolveDataDir, type BridgeConfig } from "./adapters.js";
-import type { Ledger } from "./ledger.js";
+import { listAdapters, resolveDataDir, type BridgeConfig } from "../core/adapters.js";
+import type { Ledger } from "../core/ledger.js";
 import { runTask } from "./runner.js";
 
 /**

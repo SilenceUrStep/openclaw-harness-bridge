@@ -1,4 +1,4 @@
-import type { Ledger, TaskRecord } from "./ledger.js";
+import type { Ledger, TaskRecord } from "../core/ledger.js";
 
 /**
  * v0.4.3 失败自动重试 + 降级路由状态机。

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { openLedgerAt } from "./ledger.js";
-import { expandHome } from "./adapters.js";
+import { openLedgerAt } from "../core/ledger.js";
+import { expandHome } from "../core/adapters.js";
 
 export interface StatusLineSources {
   /** SQLite 台账路径（openLedgerAt 进程内单连接缓存，重复调用无 fd 泄漏） */

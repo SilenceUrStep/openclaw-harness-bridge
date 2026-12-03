@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { expandHome } from "./adapters.js";
+import { expandHome } from "../core/adapters.js";
 
 /**
  * v0.4.5 agent-ops 日志：把 agent 层工具调用（exec/edit/write/apply_patch/harness_run 等）

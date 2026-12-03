@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import entry, { resolveEventLimit } from "../src/index.js";
 import { getToolPluginMetadata } from "openclaw/plugin-sdk/tool-plugin";
-import { closeAllLedgers, Ledger, type TaskRecord } from "../src/lib/ledger.js";
+import { closeAllLedgers, Ledger, type TaskRecord } from "../src/core/ledger.js";
 
 const dirs: string[] = [];
 afterAll(async () => {

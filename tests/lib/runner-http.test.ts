@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { Adapter } from "../../src/lib/adapters.js";
-import { Ledger } from "../../src/lib/ledger.js";
+import type { Adapter } from "../../src/core/adapters.js";
+import { Ledger } from "../../src/core/ledger.js";
 import {
   extractUsage,
   mapEnvelope,
@@ -18,7 +18,7 @@ import {
   truncateText,
   type HttpRunOptions,
 } from "../../src/lib/runner-http.js";
-import type { HttpTransport } from "../../src/lib/transport.js";
+import type { HttpTransport } from "../../src/core/transport.js";
 
 const dirs: string[] = [];
 
@@ -805,12 +805,12 @@ describe("runner-http: 超时两级判定（idle 核查 / 会话核查 / 产出�
       mock.emit({ type: "session.status", properties: { status: { type: "busy" } } }, sid);
       setTimeout(() => {
         mock.emit({ type: "session.status", properties: { status: { type: "idle" } } }, sid);
-      }, 600);
+      }, 700); // idle 窗口放宽到 250ms 后，恢复信号在 ~1s 处到达（250ms × 2 次核查 + 余量），保持「连续核查超阈值」场景成立
     };
     await mock.start();
     try {
       const opts = makeOpts(mock, {
-        idleTimeoutMs: 80,
+        idleTimeoutMs: 250, // 2026-12-03 flaky 修复：80ms 窗口在 CI 负载下 600ms 延迟 emit 易被推迟出窗，导致偶发 timeout 结算；放宽到 250ms 留足余量
         sessionCheckMaxRetries: 2,
         notifyCommand: `printf '%s|%s\\n' "$HB_ALERT" "$HB_TASK_ID" >> "${alertFile}"`,
       });

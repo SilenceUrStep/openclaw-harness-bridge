@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import type { BridgeConfig } from "./adapters.js";
-import { openDriverSync, type SqlDriver } from "./ledger.js";
+import type { BridgeConfig } from "../core/adapters.js";
+import { openDriverSync, type SqlDriver } from "../core/ledger.js";
 
 /**
  * v0.4.6 台账日报：每天固定时间（Asia/Shanghai，默认 21 点）聚合昨日任务数据，
