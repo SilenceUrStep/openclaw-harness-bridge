@@ -12,7 +12,7 @@ vi.mock("node:child_process", () => ({
   spawnSync: vi.fn(),
 }));
 
-const selfcheck = await import("../../src/lib/selfcheck.js");
+const selfcheck = await import("../../src/observability/selfcheck.js");
 const { SELFCHECK_TASK_ID, detectHostVersion, loadHostState, saveHostState, runSelfCheck, startupVersionCheck } =
   selfcheck;
 

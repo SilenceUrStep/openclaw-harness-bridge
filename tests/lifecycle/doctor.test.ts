@@ -10,8 +10,8 @@ import {
   renderDoctorReport,
   runDoctor,
   type DoctorReport,
-} from "../../src/lib/doctor.js";
-import type { AdapterStatus } from "../../src/lib/health.js";
+} from "../../src/lifecycle/doctor.js";
+import type { AdapterStatus } from "../../src/lifecycle/health.js";
 import type { BridgeConfig } from "../../src/core/adapters.js";
 
 const dirs: string[] = [];

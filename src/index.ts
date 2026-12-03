@@ -57,16 +57,16 @@ import {
   type StdioRpcTransport,
 } from "./core/transport.js";
 import { loadParamDict } from "./core/params.js";
-import { switchDefaultModel, syncAdapterModels, syncDshPatch, switchDshDefaultModel } from "./lib/sync.js";
-import { mountAdapterKnowledge } from "./lib/mount.js";
-import { appendStatusLine, buildStatusLine, processAlive } from "./lib/statusline.js";
-import { buildTurnContext } from "./lib/turnprepare.js";
-import { MetricsSampler } from "./lib/metrics.js";
-import { registerDispatch, bindTaskId, removeEntry, pruneFinished } from "./lib/taskboard-auto.js";
-import { logAgentOps, shouldLogAgentOps } from "./lib/agent-ops-log.js";
-import { registerDailyReport } from "./lib/daily-report.js";
-import { registerDoctorSchedule } from "./lib/doctor-schedule.js";
-import { registerLostSweeper } from "./lib/lost-sweep.js";
+import { switchDefaultModel, syncAdapterModels, syncDshPatch, switchDshDefaultModel } from "./assistant/sync.js";
+import { mountAdapterKnowledge } from "./assistant/mount.js";
+import { appendStatusLine, buildStatusLine, processAlive } from "./observability/statusline.js";
+import { buildTurnContext } from "./assistant/turnprepare.js";
+import { MetricsSampler } from "./observability/metrics.js";
+import { registerDispatch, bindTaskId, removeEntry, pruneFinished } from "./assistant/taskboard-auto.js";
+import { logAgentOps, shouldLogAgentOps } from "./observability/agent-ops-log.js";
+import { registerDailyReport } from "./observability/daily-report.js";
+import { registerDoctorSchedule } from "./lifecycle/doctor-schedule.js";
+import { registerLostSweeper } from "./lifecycle/lost-sweep.js";
 import { createWorktree, planWorktree, type WorktreeDecision } from "./runner/worktree.js";
 import { resolvePolicy, resolveRoute } from "./runner/routing.js";
 import {
@@ -75,10 +75,10 @@ import {
   type DispatchResult,
   type OrchestrationOutcome,
 } from "./runner/resilience.js";
-import { probeAllAdapters, probeAvailability } from "./lib/health.js";
-import { renderDoctorReport, runDoctor } from "./lib/doctor.js";
-import { HealthWatchdog } from "./lib/watchdog.js";
-import { startupVersionCheck, type HostVersionApi } from "./lib/selfcheck.js";
+import { probeAllAdapters, probeAvailability } from "./lifecycle/health.js";
+import { renderDoctorReport, runDoctor } from "./lifecycle/doctor.js";
+import { HealthWatchdog } from "./lifecycle/watchdog.js";
+import { startupVersionCheck, type HostVersionApi } from "./observability/selfcheck.js";
 
 /** v0.4.1 进程内观测采样器（模块级单例，register 时启动） */
 const metricsSampler = new MetricsSampler();

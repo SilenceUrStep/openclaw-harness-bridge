@@ -7,7 +7,7 @@ import {
   bindTaskId,
   removeEntry,
   pruneFinished,
-} from "../../src/lib/taskboard-auto.js";
+} from "../../src/assistant/taskboard-auto.js";
 
 const dirs: string[] = [];
 

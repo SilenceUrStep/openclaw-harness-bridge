@@ -44,7 +44,7 @@ import {
   sendStallAlert,
   truncatePrompt,
 } from "./runner.js";
-import type { WakeAgentOptions } from "../lib/wake-agent.js";
+import type { WakeAgentOptions } from "../assistant/wake-agent.js";
 
 const SSE_ACCEPT = "text/event-stream";
 const EVENT_FLUSH_BATCH = 25;

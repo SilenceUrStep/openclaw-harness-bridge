@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MetricsSampler } from "../../src/lib/metrics.js";
+import { MetricsSampler } from "../../src/observability/metrics.js";
 
 describe("MetricsSampler", () => {
   it("start 后立即采样，summary 有数据", () => {
