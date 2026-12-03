@@ -184,6 +184,8 @@ export interface BridgeConfig {
   doctorSchedule?: DoctorScheduleConfig;
   /** v0.4.8 宿主版本覆盖：设置后 selfcheck/doctor 直接采用该版本号，跳过特性检测（旧宿主无版本 API 时用） */
   hostVersionOverride?: string;
+  /** v0.4.10 观测采样器（enabled 默认 false——不配置则完全不启动采样定时器；archiveDays 归档保留天数默认 30） */
+  sampler?: { enabled?: boolean; archiveDays?: number };
   /** v0.4 出站消息追加后台任务状态行（默认开启，false 关闭） */
   statusLineEnabled?: boolean;
   /** v0.4 markdown taskboard 路径：状态行合并其「进行中」段 + harness_run 自动登记 */

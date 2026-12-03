@@ -4,7 +4,15 @@ All keys live in `openclaw.json → plugins.entries["harness-bridge"].config`.
 **Every key is optional** — the plugin is fully functional with zero configuration
 (data directory, ledger, adapters, status line, turn injection, metrics, agent-ops log,
 watchdog and daily report all come with working defaults). This table is generated from
-the same source the `harness_doctor` config check uses (`src/lib/doctor.ts → CONFIG_KEY_TABLE`).
+the same source the `harness_doctor` config check uses (`src/lifecycle/doctor.ts → CONFIG_KEY_TABLE`).
+
+> **Repo layout (2026-12 module reorg)**: `src/core/` (ledger/adapters/transport/params + shared types) ·
+> `src/runner/` (cli/http/dsh runners + resilience/routing/worktree/permission) ·
+> `src/observability/` (metrics/statusline/agent-ops-log/daily-report/selfcheck/diagnose) ·
+> `src/lifecycle/` (watchdog/health/doctor/doctor-schedule/lost-sweep) ·
+> `src/assistant/` (turnprepare/taskboard-auto/wake-agent/mount/sync) ·
+> `src/config/` + `src/tools/` (config schema + tool definitions split from the entry) ·
+> `src/index.ts` (entry wiring only).
 
 | Key | Default (unset behavior) | Description |
 |-----|--------------------------|-------------|
@@ -45,6 +53,8 @@ the same source the `harness_doctor` config check uses (`src/lib/doctor.ts → C
 | `doctorSchedule.enabled` | `true` | v0.4.8 scheduled doctor run (v0.4.7 checks on a daily timer); error-level findings push `HB_ALERT=doctor_report` via `notifyCommand`, green/warn-only runs stay ledger-only |
 | `doctorSchedule.hour` | `8` | v0.4.8 doctor schedule hour (Asia/Shanghai), once per day |
 | `hostVersionOverride` | *(none — auto-detect via api / `OPENCLAW_VERSION` env / `openclaw` package.json)* | v0.4.8 pin the host version reported by self-check / doctor, skipping the feature-detect fallback chain (for hosts without a version API) |
+| `sampler.enabled` | `false` | v0.4.10 in-process metrics sampler switch (default off = no sampling timer started at all); when on, samples memory / event-loop p99 every minute with daily archiving |
+| `sampler.archiveDays` | `30` | v0.4.10 sampler daily-archive retention days (expired archive files are auto-cleaned) |
 
 Adapter credentials are not plugin config: e.g. the OpenCode HTTP transport reads
 `OPENCODE_SERVER_USERNAME` / `OPENCODE_SERVER_PASSWORD` from the gateway environment.

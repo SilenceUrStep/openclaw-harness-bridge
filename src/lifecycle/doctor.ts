@@ -391,6 +391,8 @@ export const CONFIG_KEY_TABLE: ConfigKeyInfo[] = [
   { key: "doctorSchedule.enabled", defaultValue: "true", description: "v0.4.8 doctor 定时体检开关", get: (c) => c.doctorSchedule?.enabled },
   { key: "doctorSchedule.hour", defaultValue: "8", description: "v0.4.8 体检时刻（Asia/Shanghai 小时）", get: (c) => c.doctorSchedule?.hour },
   { key: "hostVersionOverride", defaultValue: "(none — 特性检测自动探测)", description: "v0.4.8 宿主版本覆盖（旧宿主无版本 API 时直接采用该值）", get: (c) => c.hostVersionOverride },
+  { key: "sampler.enabled", defaultValue: "false", description: "v0.4.10 观测采样器开关（默认关闭=完全不启动采样定时器）", get: (c) => c.sampler?.enabled },
+  { key: "sampler.archiveDays", defaultValue: "30", description: "v0.4.10 采样按天归档保留天数", get: (c) => c.sampler?.archiveDays },
 ];
 
 export function checkConfigHealth(cfg: BridgeConfig): DoctorCheck {

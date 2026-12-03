@@ -343,6 +343,8 @@ v0.4.12 任务完成唤醒 agent：任务到达终态后，在终态通知同一
 
 ## 开发
 
+**仓库结构**（2026-12 模块分域）：`src/core/`（数据内核：台账/adapter/transport/参数字典）· `src/runner/`（执行域：cli/http/dsh 三路 runner + 弹性/路由/worktree/权限）· `src/observability/`（观测：采样器/状态行/ops 日志/日报/自检/binary 诊断）· `src/lifecycle/`（守护：探活 watchdog/doctor 体检/残留清扫）· `src/assistant/`（助手交互：回合注入/taskboard 自动登记/唤醒/知识挂载/模型同步）· `src/tools/` + `src/config/`（工具定义与配置 schema，从入口抽出）· `src/index.ts`（入口接线）。
+
 ```bash
 npm install
 npm run plugin:build     # tsc + 生成 manifest 元数据
