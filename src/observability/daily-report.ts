@@ -75,6 +75,8 @@ interface FailedRow {
 }
 
 const WINDOW_COND = "COALESCE(time_created, time_started) >= ? AND COALESCE(time_created, time_started) < ?";
+// __system__（hb_watchdog/hb_doctor/hb_selfcheck/hb_checkpoint）为常驻事件流合成父行，非真实任务，统计剔除
+const SYSTEM_EXCLUDE = " AND harness != '__system__'";
 
 /**
  * 聚合台账（task 表）昨日（或指定日期，上海时区）数据，返回微信友好的报告文本。
@@ -103,7 +105,7 @@ export function buildDailyReport(ledgerDbPath: string, date?: string): string {
            SUM(COALESCE(cost_total, cost, 0)) AS costTotal,
            AVG(duration_ms) AS avgDuration,
            MAX(duration_ms) AS maxDuration
-         FROM task WHERE ${WINDOW_COND}`,
+         FROM task WHERE ${WINDOW_COND}${SYSTEM_EXCLUDE}`,
       )
       .get(since, until) as DailyStatsRow | undefined;
     const total = Number(stats?.total ?? 0);
@@ -127,7 +129,7 @@ export function buildDailyReport(ledgerDbPath: string, date?: string): string {
       const rows = db
         .prepare(
           `SELECT id, harness, status, duration_ms FROM task
-           WHERE status IN ('failed', 'timeout', 'lost') AND ${WINDOW_COND}
+           WHERE status IN ('failed', 'timeout', 'lost') AND ${WINDOW_COND}${SYSTEM_EXCLUDE}
            ORDER BY COALESCE(time_created, time_started) DESC LIMIT 5`,
         )
         .all(since, until) as FailedRow[];
