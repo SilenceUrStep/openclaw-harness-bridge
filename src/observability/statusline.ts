@@ -53,6 +53,9 @@ export function ledgerRunningItems(sources: StatusLineSources): RunningItem[] {
     );
     const recs = ledger.latest({ status: "running" }, 50);
     return recs
+      // __system__ 为 watchdog/doctor/selfcheck/checkpoint 等常驻事件流的合成父行，
+      // 非真实后台任务，状态行/回合注入不展示（v0.4.14 修正：此前 4 条系统流常驻假任务）
+      .filter((r) => r.harness !== "__system__")
       .filter((r) => (r.pid ? processAlive(r.pid) : true))
       .map((r) => ({
         name: `${r.harness}·${snippet(r.title || r.prompt || r.id, 20)}`,
