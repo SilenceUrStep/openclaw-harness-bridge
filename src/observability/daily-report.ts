@@ -1,6 +1,9 @@
 import { spawn } from "node:child_process";
 import type { BridgeConfig } from "../core/adapters.js";
 import { openDriverSync, type SqlDriver } from "../core/ledger.js";
+import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 /**
  * v0.4.6 台账日报：每天固定时间（Asia/Shanghai，默认 21 点）聚合昨日任务数据，
@@ -157,8 +160,34 @@ export interface DailyReportOptions {
   notifyCommand?: string;
 }
 
-/** 「今日未发过」状态（日期→已发），进程内存态，重启即清零 */
+/** 「今日未发过」状态（日期→已发），进程内存态 + v0.4.14 持久化落盘（重启加载，防重启后重发旧日期报告） */
 const sentDates = new Map<string, boolean>();
+const SENT_FILE = join(homedir(), ".openclaw", "harness-bridge", "daily-report-sent.json");
+
+function loadSentDates(): void {
+  try {
+    if (!existsSync(SENT_FILE)) return;
+    const obj = JSON.parse(readFileSync(SENT_FILE, "utf8")) as Record<string, boolean>;
+    for (const [k, v] of Object.entries(obj)) sentDates.set(k, Boolean(v));
+  } catch {
+    // fail-open：读不了就当没发过
+  }
+}
+
+function saveSentDates(): void {
+  try {
+    const obj: Record<string, boolean> = {};
+    for (const [k, v] of sentDates) obj[k] = v;
+    const tmp = `${SENT_FILE}.tmp`;
+    writeFileSync(tmp, JSON.stringify(obj));
+    renameSync(tmp, SENT_FILE);
+  } catch {
+    // fail-open：写不进不影响发送
+  }
+}
+
+// 模块加载即读盘（register 前恢复状态）
+loadSentDates();
 
 /**
  * 注册台账日报定时器：每分钟检查上海时间到达 cfg.dailyReport.hour（默认 21）点
@@ -194,6 +223,7 @@ export function registerDailyReport(opts: DailyReportOptions): NodeJS.Timeout {
         const oldest = sentDates.keys().next().value;
         if (oldest) sentDates.delete(oldest);
       }
+      saveSentDates(); // v0.4.14 持久化，重启后不重发
     } catch {
       // fail-open：日报失败静默，下一分钟重试
     }
