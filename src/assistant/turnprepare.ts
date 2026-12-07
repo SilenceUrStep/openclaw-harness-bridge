@@ -35,6 +35,6 @@ export function buildTurnContext(sources: TurnPrepareSources): string | undefine
   return [
     `[harness-bridge] 当前后台任务 ${items.length} 个：`,
     body,
-    "（完成情况用 harness_status 查询；不要向用户重复本清单，除非用户问起）",
+    "（完成情况用 harness_status 查询；本清单仅供你维护任务上下文，不要向用户重复或直接展示，用户问起时只回答其关心的任务）",
   ].join("\n");
 }
