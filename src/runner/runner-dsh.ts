@@ -92,6 +92,9 @@ export function closeAllDshProcesses(): void {
 
 function writeLine(p: DshProc, msg: RpcMessage): void {
   if (p.closed) throw new Error("dsh sdk 进程已退出");
+  // v0.4.14（audit P1-1/F21 双路同判）：子进程退出瞬间写入触发 EPIPE 异步 error 事件，
+  // stdin 流未挂 error 监听会 uncaughtException 崩掉网关。exit→error 窗口期 fail-open 吞掉。
+  p.child.stdin?.on?.("error", () => {});
   p.child.stdin?.write(`${JSON.stringify(msg)}\n`);
 }
 
@@ -237,6 +240,17 @@ function ensureProcess(opts: DshRunOptions): DshProc {
     )) as { serverInfo?: { version?: string } } | undefined;
     p.serverVersion = result?.serverInfo?.version;
   })();
+  // v0.4.14（audit P1-5/⑤-8）：initialize 失败清理池条目 —— 否则后续同 key 任务
+  // 永远命中已 reject 的 ready，adapter 永久不可用直到进程自退
+  p.ready.catch(() => {
+    p.closed = true;
+    processes.delete(key);
+    try {
+      p.child.kill("SIGTERM");
+    } catch {
+      // 已退出
+    }
+  });
   return p;
 }
 
@@ -372,7 +386,10 @@ export async function runDshTask(opts: DshRunOptions): Promise<TaskRecord> {
         // 编排回调失败不影响台账
       }
     })
-    .catch(() => {}); // 失败已在 executeDshTask 内部落台账，防止 unhandled rejection
+    .catch((err) => {
+      // v0.4.14（audit ⑤-5）：finalize 内部落台账失败时留痕，任务不再永远停在 running 快照
+      try { console.error(`[harness-bridge] dsh task ${base.id} finalize failed: ${(err as Error).message}`); } catch { /* 忽略 */ }
+    });
   return { ...base };
 }
 
@@ -479,7 +496,13 @@ async function executeDshTask(opts: DshRunOptions, base: TaskRecord): Promise<Ta
 
   const flush = (): void => {
     if (pendingEvents.length === 0) return;
-    opts.ledger.addEvents(base.id, pendingEvents.splice(0));
+    try {
+      opts.ledger.addEvents(base.id, pendingEvents.splice(0));
+    } catch (err) {
+      // v0.4.14（audit ⑤-3）：flush 运行在 stdout data 回调链，SQLite busy/磁盘满时
+      // 异常冒泡为 uncaughtException 崩网关。台账丢失事件可接受，崩溃不可接受（fail-open + 留痕）
+      try { console.error(`[harness-bridge] dsh flush events failed: ${(err as Error).message}`); } catch { /* 忽略 */ }
+    }
   };
 
   const finalize = (status: TaskRecord["status"], reason?: string): TaskRecord => {

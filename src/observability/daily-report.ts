@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawnAlert } from "../core/alert-spawn.js";
 import type { BridgeConfig } from "../core/adapters.js";
 import { openDriverSync, type SqlDriver } from "../core/ledger.js";
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
@@ -162,12 +162,20 @@ export interface DailyReportOptions {
 
 /** 「今日未发过」状态（日期→已发），进程内存态 + v0.4.14 持久化落盘（重启加载，防重启后重发旧日期报告） */
 const sentDates = new Map<string, boolean>();
-const SENT_FILE = join(homedir(), ".openclaw", "harness-bridge", "daily-report-sent.json");
+/**
+ * v0.4.14（audit F20/⑥-3 + 测试隔离）：sent 文件路径跟随 HB_SENT_FILE env 优先，
+ * 默认 homedir/.openclaw/harness-bridge/（与 dataDir 解耦的老口径保留；自定义 dataDir
+ * 的完整收口留 v0.5 一并做，避免本轮动 register 签名）。测试经 env 指向临时目录隔离。
+ */
+function sentFilePath(): string {
+  return process.env.HB_SENT_FILE?.trim() || join(homedir(), ".openclaw", "harness-bridge", "daily-report-sent.json");
+}
 
 function loadSentDates(): void {
   try {
-    if (!existsSync(SENT_FILE)) return;
-    const obj = JSON.parse(readFileSync(SENT_FILE, "utf8")) as Record<string, boolean>;
+    const file = sentFilePath();
+    if (!existsSync(file)) return;
+    const obj = JSON.parse(readFileSync(file, "utf8")) as Record<string, boolean>;
     for (const [k, v] of Object.entries(obj)) sentDates.set(k, Boolean(v));
   } catch {
     // fail-open：读不了就当没发过
@@ -176,11 +184,12 @@ function loadSentDates(): void {
 
 function saveSentDates(): void {
   try {
+    const file = sentFilePath();
     const obj: Record<string, boolean> = {};
     for (const [k, v] of sentDates) obj[k] = v;
-    const tmp = `${SENT_FILE}.tmp`;
+    const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify(obj));
-    renameSync(tmp, SENT_FILE);
+    renameSync(tmp, file);
   } catch {
     // fail-open：写不进不影响发送
   }
@@ -196,6 +205,9 @@ loadSentDates();
  * v0.4.11 返回 timer 供 register 防重入清理（重载时先 clearInterval 旧实例，防多实例并行）。
  */
 export function registerDailyReport(opts: DailyReportOptions): NodeJS.Timeout {
+  // v0.4.14：register 时重读 sent 状态（env 隔离的测试/多实例下保证以当前 HB_SENT_FILE 为准，幂等）
+  sentDates.clear();
+  loadSentDates();
   const hour = opts.cfg.dailyReport?.hour ?? 21;
   const tick = (): void => {
     try {
@@ -207,16 +219,15 @@ export function registerDailyReport(opts: DailyReportOptions): NodeJS.Timeout {
       const report = buildDailyReport(opts.ledgerDbPath);
       // v0.4.7 补 HB_ALERT 类型标记：通知脚本按 daily_report 分支直接渲染报告原文，
       // 不再因缺类型掉进 task_failed 分支被误报成「任务失败」
-      const child = spawn("bash", ["-c", cmd], {
+      // v0.4.14：统一 spawnAlert（治 P0-4）
+      spawnAlert(cmd, {
+        alert: "daily_report",
         env: {
-          ...process.env,
           HB_ALERT: "daily_report",
           HB_NOTIFY: report,
           HB_REPORT_DATE: now.date,
         },
-        stdio: "ignore",
       });
-      child.unref?.();
       sentDates.set(now.date, true);
       // 只留最近 7 天标记，防长驻进程缓慢膨胀
       if (sentDates.size > 7) {

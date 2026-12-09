@@ -23,6 +23,55 @@ export interface HttpTransport {
   versionPath?: string;
   /** 探活失败时回落的目标 transport，默认 cli */
   fallback?: { type: "cli" };
+  /**
+   * v0.4.14：opencode v1/v2 端点适配。全部可选，未配置回落 v1 兼容路径（RFC 永久兼容承诺）。
+   * v2（opencode 2.x）实测（2026-12-09）：
+   * - POST /api/session 建会话（v1: POST /session）
+   * - POST /api/session/{id}/prompt，body {text}（v1: POST /session/{id}/prompt_async，body {parts}）
+   * - GET  /api/event SSE（v1: GET /event）；last-event-id 续传帧 id 字段一致
+   * - GET  /api/session/{id}（v1: GET /session/{id}）；响应 {data:{...}} 信封，info 无 status 字段，
+   *        终态用 outcome(succeeded/failed/interrupted) + time.busy/time.idle
+   * - GET  /api/permission/request 实例级挂起（v1: GET /permission）
+   * - POST /api/session/{id}/permission/{requestID}/reply，body {decision,message?}
+   *        （v1: POST /permission/{requestID}/reply，body {reply}；decision 枚举 once/always/reject 同）
+   * - GET  /api/info 读版本（v1: /global/health、/version）
+   */
+  paths?: {
+    /** 建会话（默认 /session） */
+    session?: string;
+    /** 发消息（默认 /session/{sessionId}/prompt_async，v2 为 /api/session/{sessionId}/prompt） */
+    prompt?: string;
+    /** SSE 事件流（默认 /event） */
+    event?: string;
+    /** fork 端点（默认 /session/{sessionId}/fork） */
+    fork?: string;
+    /** 实例级挂起权限列表（默认 /permission，v2 为 /api/permission/request） */
+    permissionList?: string;
+    /** 权限审批（默认 /permission/{requestId}/reply，v2 为 /api/session/{sessionId}/permission/{requestId}/reply） */
+    permissionReply?: string;
+    /** 版本读取（默认 /global/health → /version 兜底链） */
+    version?: string;
+  };
+}
+
+/** 端点路径解析：显式配置优先，回落 v1 兼容缺省（RFC 承诺） */
+export function httpPaths(t: HttpTransport): Required<NonNullable<HttpTransport["paths"]>> {
+  const p = t.paths ?? {};
+  return {
+    session: p.session ?? "/session",
+    prompt: p.prompt ?? "/session/{sessionId}/prompt_async",
+    event: p.event ?? "/event",
+    fork: p.fork ?? "/session/{sessionId}/fork",
+    permissionList: p.permissionList ?? "/permission",
+    permissionReply: p.permissionReply ?? "/permission/{requestId}/reply",
+    version: p.version ?? "/global/health",
+  };
+}
+
+/** prompt 端点 body 组装：v2（{text}）与 v1（{parts}）自适应——配置了 prompt 端点即按 v2 形态 */
+export function promptBody(t: HttpTransport, text: string): string {
+  if (t.paths?.prompt) return JSON.stringify({ text });
+  return JSON.stringify({ parts: [{ type: "text", text }] });
 }
 
 export interface StdioRpcTransport {
@@ -57,13 +106,17 @@ export function cliFallbackOf(adapter: Adapter): boolean {
     : true;
 }
 
+/**
+ * v0.4.14 修复：凭据 env 未配置时不发空凭据头（audit ①-1/F26：空凭据伪装成已配置，401 归因不可见）。
+ * 附带 opencode v2 实测结论：v2 serve 的 Basic 用户名固定为 "opencode"，未配置时用它兜底。
+ */
 function basicAuthHeader(auth: BasicAuth): string {
-  const username = process.env[auth.usernameEnv] ?? "";
+  const username = process.env[auth.usernameEnv] ?? "opencode";
   const password = process.env[auth.passwordEnv] ?? "";
   return `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
 }
 
-/** 组装 http transport 的请求头（Basic Auth + directory 路由头） */
+/** 组装 http transport 的请求头（Basic Auth + directory 路由头）；凭据完全未配置时省略 Authorization */
 export function buildHttpHeaders(
   transport: HttpTransport,
   cwd?: string,
@@ -71,7 +124,11 @@ export function buildHttpHeaders(
 ): Record<string, string> {
   const headers: Record<string, string> = { ...(extra ?? {}) };
   if (transport.auth?.type === "basic") {
-    headers.Authorization = basicAuthHeader(transport.auth);
+    const hasPassword = !!process.env[transport.auth.passwordEnv];
+    if (hasPassword) {
+      headers.Authorization = basicAuthHeader(transport.auth);
+    }
+    // 密码未配置：不发 Authorization 头（fail-loud，探活/派发会以 401 显性暴露归因）
   }
   if (transport.directoryHeader && cwd) {
     headers[transport.directoryHeader] = cwd;
@@ -200,9 +257,12 @@ export async function fetchHttpVersion(
   transport: HttpTransport,
   opts?: { timeoutMs?: number; cwd?: string },
 ): Promise<string | undefined> {
+  const paths = httpPaths(transport);
   const candidates = transport.versionPath
     ? [transport.versionPath]
-    : ["/global/health", "/version"];
+    : transport.paths?.version
+      ? [transport.paths.version]
+      : [paths.version, "/version"]; // 显式 paths.version 只试一个端点；未配置走 v1 兜底链
   for (const path of candidates) {
     const v = await fetchHttpVersionAt(transport, path, opts);
     if (v !== undefined) return v;
@@ -226,14 +286,20 @@ async function fetchHttpVersionAt(
       if (!text) return undefined;
       try {
         const json = JSON.parse(text) as Record<string, unknown>;
+        // v0.4.14：v2 信封 {data:{version}}（/api/info 形态）逐层下钻
+        const inner =
+          json.data && typeof json.data === "object"
+            ? (json.data as Record<string, unknown>)
+            : json;
+        if (typeof inner.version === "string") return inner.version;
         if (typeof json.version === "string") return json.version;
         if (typeof json.data === "string") return json.data;
+        return undefined; // JSON 合法但无版本字段：不把原文当版本（audit ①-7a）
       } catch {
         // 纯文本版本号：仅当形似版本才采信（防 SPA fallback HTML 被当版本，v0.4.4）
         if (parseSemver(text)) return text;
         return undefined;
       }
-      return text;
     } finally {
       clearTimeout(timer);
     }
@@ -270,4 +336,10 @@ export async function probeHttpHealth(
   } catch (err) {
     return { ok: false, error: (err as Error).message };
   }
+}
+
+/** v0.4.14：会话读路径（GET 单会话/消息补拉）——从 paths.session 推导前缀（v2 /api/session、v1 /session） */
+export function sessionReadPrefix(t: HttpTransport): string {
+  const s = httpPaths(t).session; // "/session" 或 "/api/session"
+  return s.replace(/\/session$/, "").replace(/\/$/, ""); // "/api" 或 ""
 }

@@ -148,9 +148,17 @@ async function decide(
         },
       };
     }
-    // v0.4.13 防御二：重试前查原任务 pid，原进程仍存活则跳过重试避免重叠工作
+    // v0.4.13 防御二：重试前查原任务 pid，原进程仍存活则跳过重试避免重叠工作。
+    // v0.4.14（audit P1-2/F3）：pid 存活防御仅对 cli transport 生效 —— http/stdio-rpc
+    // 任务落的是 serve 常驻进程号（runner.ts buildBaseTaskRecord process.pid），
+    // 恒活导致这两类任务的自动重试被永久禁用；serve 会话活性由 runner 内部核查判定。
     const originPid = rec?.pid;
-    if (originPid != null && (deps.isProcessAlive ?? processAlive)(originPid)) {
+    const transportKind = rec?.transport;
+    if (
+      originPid != null &&
+      (transportKind == null || transportKind === "cli") &&
+      (deps.isProcessAlive ?? processAlive)(originPid)
+    ) {
       return {
         action: "stop",
         skipReason: "original_still_alive",

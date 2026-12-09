@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
 import type { BridgeConfig } from "../core/adapters.js";
+import { spawnAlert } from "../core/alert-spawn.js";
 import { probeAllAdapters, type AdapterStatus } from "./health.js";
 import type { Ledger, LedgerEventType } from "../core/ledger.js";
 
@@ -120,22 +120,17 @@ export class HealthWatchdog {
   private sendAlert(c: HealthChange): void {
     const cmd = this.opts.notifyCommand;
     if (!cmd) return;
-    try {
-      const child = spawn("bash", ["-c", cmd], {
-        env: {
-          ...process.env,
-          HB_ALERT: "health_change",
-          HB_ADAPTER: c.adapter,
-          HB_STATE: c.to ? "healthy" : "unhealthy",
-          HB_PREV_STATE: c.from ? "healthy" : "unhealthy",
-          HB_DETAIL: c.detail.length > 800 ? `${c.detail.slice(0, 800)}…` : c.detail,
-          HB_TIME: c.ts,
-        },
-        stdio: "ignore",
-      });
-      child.unref?.();
-    } catch {
-      // 告警失败不影响探活
-    }
+    // v0.4.14：统一 spawnAlert（治 P0-4）
+    spawnAlert(cmd, {
+      alert: "health_change",
+      env: {
+        HB_ALERT: "health_change",
+        HB_ADAPTER: c.adapter,
+        HB_STATE: c.to ? "healthy" : "unhealthy",
+        HB_PREV_STATE: c.from ? "healthy" : "unhealthy",
+        HB_DETAIL: c.detail.length > 800 ? `${c.detail.slice(0, 800)}…` : c.detail,
+        HB_TIME: c.ts,
+      },
+    });
   }
 }

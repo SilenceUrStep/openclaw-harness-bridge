@@ -1,4 +1,4 @@
-import { buildHttpHeaders, type HttpTransport } from "../core/transport.js";
+import { buildHttpHeaders, httpPaths, type HttpTransport } from "../core/transport.js";
 
 /**
  * v0.4.12 权限 ask 人工批准通道（OpenCode http transport 专用）。
@@ -81,15 +81,21 @@ export async function fetchPendingPermissions(
   opts?: { sessionId?: string; cwd?: string; signal?: AbortSignal },
 ): Promise<PendingPermissionRequest[]> {
   const baseUrl = transport.baseUrl.replace(/\/$/, "");
-  const res = await fetch(`${baseUrl}/permission`, {
+  const listPath = httpPaths(transport).permissionList;
+  const res = await fetch(`${baseUrl}${listPath}`, {
     headers: buildHttpHeaders(transport, opts?.cwd),
     signal: opts?.signal,
   });
   if (!res.ok) {
-    throw new PermissionHttpError(res.status, `GET /permission → HTTP ${res.status}`);
+    throw new PermissionHttpError(res.status, `GET ${listPath} → HTTP ${res.status}`);
   }
   const data = (await res.json()) as unknown;
-  const list = Array.isArray(data) ? data : [];
+  // v0.4.14 v2 信封兼容：{data:[...]}（v2 /api/permission/request）或裸数组（v1 /permission）
+  const list = Array.isArray(data)
+    ? data
+    : Array.isArray((data as Record<string, unknown>)?.data)
+      ? ((data as Record<string, unknown>).data as unknown[])
+      : [];
   const normalized = list
     .map(normalizePermissionRequest)
     .filter((x): x is PendingPermissionRequest => x !== null);
@@ -129,18 +135,34 @@ export async function replyPermission(
   transport: HttpTransport,
   requestId: string,
   reply: PermissionReply,
-  opts?: { cwd?: string; message?: string; signal?: AbortSignal },
+  opts?: { cwd?: string; message?: string; signal?: AbortSignal; sessionId?: string },
 ): Promise<void> {
   const baseUrl = transport.baseUrl.replace(/\/$/, "");
-  const res = await fetch(`${baseUrl}/permission/${encodeURIComponent(requestId)}/reply`, {
+  const tpl = httpPaths(transport).permissionReply;
+  // v2 形态带 {sessionId} 段（/api/session/{sessionId}/permission/{requestId}/reply），
+  // 未提供 sessionId 时回落实例级 v1 形态（去 sessionId 段的通用回退）
+  let path = tpl.replace("{requestId}", encodeURIComponent(requestId));
+  if (path.includes("{sessionId}")) {
+    if (opts?.sessionId) {
+      path = path.replace("{sessionId}", encodeURIComponent(opts.sessionId));
+    } else {
+      path = path.replace("/session/{sessionId}/permission/", "/permission/");
+    }
+  }
+  const res = await fetch(`${baseUrl}${path}`, {
     method: "POST",
     headers: buildHttpHeaders(transport, opts?.cwd, { "content-type": "application/json" }),
-    body: JSON.stringify({ reply, ...(opts?.message ? { message: opts.message } : {}) }),
+    // v2 schema 字段名 decision；v1 是 reply。未配 paths（v1 兼容形态）用 v1 字段名，配了 paths 用 v2 字段名
+    body: JSON.stringify(
+      transport.paths?.permissionReply
+        ? { decision: reply, ...(opts?.message ? { message: opts.message } : {}) }
+        : { reply, ...(opts?.message ? { message: opts.message } : {}) },
+    ),
     signal: opts?.signal,
   });
   if (!res.ok) {
     const hint = res.status === 404 ? "（权限请求不存在或已处理）" : "";
-    throw new PermissionHttpError(res.status, `POST /permission/${requestId}/reply → HTTP ${res.status}${hint}`);
+    throw new PermissionHttpError(res.status, `POST ${path} → HTTP ${res.status}${hint}`);
   }
 }
 
