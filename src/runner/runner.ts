@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, openSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { spawnAlert } from "../core/alert-spawn.js";
 import type { Adapter } from "../core/adapters.js";
 import type { Ledger, TaskRecord, TaskStatus, TimeoutSource, WorkspaceSource } from "../core/ledger.js";
 import { classifyFailure, failureAdvice } from "./resilience.js";
@@ -418,22 +419,17 @@ export function sendStallAlert(
   detail: string,
 ): void {
   if (!notifyCommand) return;
-  try {
-    const child = spawn("bash", ["-c", notifyCommand], {
-      env: {
-        ...process.env,
-        HB_ALERT: "task_stall",
-        HB_TASK_ID: taskId,
-        HB_SESSION_ID: sessionId,
-        HB_DETAIL: detail.length > 800 ? `${detail.slice(0, 800)}…` : detail,
-        HB_TIME: new Date().toISOString(),
-      },
-      stdio: "ignore",
-    });
-    child.unref?.();
-  } catch {
-    // 告警失败不影响观察
-  }
+  // v0.4.14：统一 spawnAlert（error 监听 + unref + throw 兜底，治 P0-4）
+  spawnAlert(notifyCommand, {
+    alert: "task_stall",
+    env: {
+      HB_ALERT: "task_stall",
+      HB_TASK_ID: taskId,
+      HB_SESSION_ID: sessionId,
+      HB_DETAIL: detail.length > 800 ? `${detail.slice(0, 800)}…` : detail,
+      HB_TIME: new Date().toISOString(),
+    },
+  });
 }
 
 /**
@@ -468,23 +464,18 @@ export function sendPermissionAlert(
   if (alert !== "permission_timeout" && now - permissionAlertLastTs < PERMISSION_ALERT_WINDOW_MS) return;
   permissionAlertSeen.add(dedupKey);
   permissionAlertLastTs = now;
-  try {
-    const child = spawn("bash", ["-c", notifyCommand], {
-      env: {
-        ...process.env,
-        HB_ALERT: alert,
-        HB_TASK_ID: info.taskId,
-        HB_SESSION_ID: info.sessionId ?? "",
-        HB_REQUEST_ID: info.requestId,
-        HB_PERMISSION_DETAIL: info.detail.length > 800 ? `${info.detail.slice(0, 800)}…` : info.detail,
-        HB_TIME: new Date().toISOString(),
-      },
-      stdio: "ignore",
-    });
-    child.unref?.();
-  } catch {
-    // 告警失败不影响任务执行
-  }
+  // v0.4.14：统一 spawnAlert（治 P0-4）
+  spawnAlert(notifyCommand, {
+    alert,
+    env: {
+      HB_ALERT: alert,
+      HB_TASK_ID: info.taskId,
+      HB_SESSION_ID: info.sessionId ?? "",
+      HB_REQUEST_ID: info.requestId,
+      HB_PERMISSION_DETAIL: info.detail.length > 800 ? `${info.detail.slice(0, 800)}…` : info.detail,
+      HB_TIME: new Date().toISOString(),
+    },
+  });
 }
 
 /** 执行任务：wait=true 同步等待；wait=false 后台执行（退出后回写台账 + 可选通知） */

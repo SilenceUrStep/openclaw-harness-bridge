@@ -45,6 +45,7 @@ import {
   truncatePrompt,
 } from "./runner.js";
 import type { WakeAgentOptions } from "../assistant/wake-agent.js";
+import { httpPaths, promptBody, sessionReadPrefix } from "../core/transport.js";
 
 const SSE_ACCEPT = "text/event-stream";
 const EVENT_FLUSH_BATCH = 25;
@@ -53,7 +54,7 @@ const MAX_SSE_RECONNECT = 30;
 const BACKOFF_BASE_MS = 1000;
 const BACKOFF_MAX_MS = 30000;
 const OUTPUT_TAIL_CHARS = 2000;
-/** opencode fork 端点缺省（RFC §7 delegate.fork） */
+/** opencode fork 端点缺省（RFC §7 delegate.fork）；v0.4.14 起优先取 transport.paths.fork */
 const DEFAULT_FORK_PATH = "/session/{sessionId}/fork";
 /** 超时两级判定默认值：SSE 静默 5 分钟核查一次，总时长兜底 2 小时 */
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
@@ -127,12 +128,15 @@ export function extractEventSessionId(env: Record<string, unknown>): string | un
   const part = p?.part as Record<string, unknown> | undefined;
   const info = p?.info as Record<string, unknown> | undefined;
   const perm = p?.permission as Record<string, unknown> | undefined;
+  // v0.4.14 v2 事件帧：{type, data:{sessionID,...}}（无 properties 信封）
+  const d = env?.data as Record<string, unknown> | undefined;
   return (
     (env?.sessionID as string | undefined) ??
     (p?.sessionID as string | undefined) ??
     (part?.sessionID as string | undefined) ??
     (info?.sessionID as string | undefined) ??
-    (perm?.sessionID as string | undefined)
+    (perm?.sessionID as string | undefined) ??
+    (d?.sessionID as string | undefined)
   );
 }
 
@@ -157,6 +161,23 @@ export type SessionState = "idle" | "running" | "missing" | "error" | "unknown";
 export function parseSessionState(session: unknown): SessionState {
   if (!session || typeof session !== "object") return "unknown";
   const s = session as Record<string, unknown>;
+  // v0.4.14 v2 兼容：GET /api/session/{id} → {data:{...}} 信封；v2 info 无 status 字段，
+  // 终态语义 = outcome(succeeded/failed/interrupted) 或 time.busy/time.idle 存在性判定。
+  if (s.data && typeof s.data === "object") {
+    const inner = s.data as Record<string, unknown>;
+    if (inner.outcome && typeof inner.outcome === "string") {
+      const o = (inner.outcome as string).toLowerCase();
+      if (o === "succeeded" || o === "failed" || o === "interrupted") return "idle";
+      return "unknown";
+    }
+    const t2 = inner.time as Record<string, unknown> | undefined;
+    if (t2 && typeof t2 === "object") {
+      if (typeof t2.busy === "number") return "running";
+      if (typeof t2.idle === "number") return "idle";
+    }
+    // v2 无 outcome 且无 busy/idle 时间戳：新会话尚未开跑 → running（保守）
+    return "running";
+  }
   const status = s.status;
   const raw =
     typeof status === "string"
@@ -227,6 +248,74 @@ export function mapEnvelope(env: Record<string, unknown>, ts = new Date().toISOS
   const type = env?.type as string | undefined;
   const props = (env?.properties ?? {}) as Record<string, unknown>;
   const part = props.part as Record<string, unknown> | undefined;
+  // ── v0.4.14 opencode v2 事件层兼容（实测 2026-12-09）────────────────────────
+  // v2 帧：{type:"session.text.delta", data:{sessionID, delta}}；信封 data 即 payload
+  const v2d = (env?.data ?? {}) as Record<string, unknown>;
+  const v1props = ((env?.properties ?? {}) as Record<string, unknown>); // v1 信封字段（permission.asked 等双形态兼容）
+  if (type === "session.execution.succeeded" || type === "session.execution.failed" || type === "session.execution.interrupted") {
+    // v2 执行终态 ≈ v1 session.idle（会话结算信号）
+    if (type === "session.execution.succeeded") return { kind: "status", ts, status: "idle" };
+    const errText =
+      messageOf(v2d.error) ??
+      (typeof v2d.error === "string" ? (v2d.error as string) : undefined) ??
+      (type === "session.execution.failed" ? "session execution failed" : "session execution interrupted");
+    return { kind: "error", ts, error: errText };
+  }
+  if (type === "session.step.started" || type === "session.step.started.v2") {
+    return { kind: "step_start", ts, phase: "start" };
+  }
+  if (type === "session.step.ended" || type === "session.step.failed") {
+    return {
+      kind: type === "session.step.failed" ? "error" : "step_finish",
+      ts,
+      ...(type === "session.step.failed"
+        ? { error: messageOf(v2d.error) ?? "session step failed" }
+        : { durationMs: undefined }),
+      phase: "finish",
+      // v2 step 结束自带 usage（成本聚合备用）
+      ...(v2d.tokens ? { status: "step_usage" } : {}),
+      ...(typeof v2d.cost === "number" ? { durationMs: undefined } : {}),
+    };
+  }
+  if (type === "session.text.delta" || type === "session.text.ended") {
+    return { kind: "text", ts, text: (v2d.text as string | undefined) ?? (v2d.delta as string | undefined) };
+  }
+  if (type === "session.tool.success" || type === "session.tool.failed" || type === "session.tool.called") {
+    const failed = type === "session.tool.failed";
+    return {
+      kind: failed ? "error" : "tool_use",
+      ts,
+      tool: (v2d.tool as string | undefined),
+      toolState: failed ? "error" : "completed",
+      input: v2d.input,
+      output: v2d.output,
+      error: failed ? (messageOf(v2d.error) ?? "tool failed") : undefined,
+    };
+  }
+  if (type === "permission.asked" || type === "permission.replied" || type === "permission.rejected") {
+    if (type === "permission.asked") {
+      return {
+        kind: "permission",
+        ts,
+        // v1 形态 {properties:{id,title}} 与 v2 形态 {data:{id,action}} 双兼容
+        permissionId: (v2d.id as string | undefined) ?? (v1props.id as string | undefined),
+        permissionTitle:
+          (v1props.title as string | undefined) ??
+          (v1props.pattern as string | undefined) ??
+          (v2d.action as string | undefined) ??
+          (v2d.permission as string | undefined),
+        permissionKind: ((v1props.type ?? v2d.action) as string | undefined),
+        permissionResponse: undefined,
+      };
+    }
+    const reply = (v2d.reply ?? v1props.response) as string | undefined;
+    return {
+      kind: "permission",
+      ts,
+      permissionId: (v2d.requestID as string | undefined) ?? (v2d.id as string | undefined),
+      permissionResponse: reply,
+    };
+  }
   if (type === "message.part.updated" || type === "message.part.updated.v2") {
     const raw = (part ?? (props.delta as Record<string, unknown> | undefined)?.part ?? {}) as Record<string, unknown>;
     const se = mapPart(raw, ts);
@@ -482,15 +571,25 @@ export async function runHttpTask(opts: HttpRunOptions): Promise<TaskRecord> {
         // 编排回调失败不影响台账
       }
     })
-    .catch(() => {}); // 失败已在 executeHttpTask 内部落台账，防止 unhandled rejection
+    .catch((err) => {
+      // v0.4.14（audit ⑤-5）：finalize 内部落台账失败时留痕
+      try { console.error(`[harness-bridge] http task ${base.id} finalize failed: ${(err as Error).message}`); } catch { /* 忽略 */ }
+    });
   return { ...base };
 }
 
 async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<TaskRecord> {
   const { transport, ledger, adapter } = opts;
   const baseUrl = transport.baseUrl.replace(/\/$/, "");
+  const paths = httpPaths(transport);
   const headers = buildHttpHeaders(transport, opts.cwd);
   const jsonHeaders = { ...headers, "content-type": "application/json" };
+  /** v2 信封取数：{data:{...}}（v2）或裸对象（v1）都归一成裸对象 */
+  const unwrap = (data: unknown): Record<string, unknown> => {
+    const rec = (data ?? {}) as Record<string, unknown>;
+    const d = rec.data;
+    return d && typeof d === "object" && !Array.isArray(d) ? (d as Record<string, unknown>) : rec;
+  };
   const startedMs = Date.now();
   const ac = new AbortController();
   let streamAc = new AbortController();
@@ -507,6 +606,7 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
   let sessionId: string | null = opts.resumeSessionId ?? null;
   let lastEventAt = Date.now();
   let consecutiveRunningChecks = 0;
+  let consecutiveErrorChecks = 0; // v0.4.14：核查 error 连续计数（瞬时抖动不判死）
   let stallAlerted = false;
   let lastText = "";
   let failReason: string | undefined;
@@ -591,6 +691,11 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
     if (idleTimer) {
       clearTimeout(idleTimer);
       idleTimer = null;
+    }
+    // v0.4.14：权限守护 interval 随终态清理（防泄漏）
+    if (permGuardTimer) {
+      clearInterval(permGuardTimer);
+      permGuardTimer = null;
     }
     try {
       streamAc.abort();
@@ -775,18 +880,53 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
 
   const backfill = async (): Promise<void> => {
     if (!sessionId || settled) return;
-    const res = await fetch(`${baseUrl}/session/${sessionId}/message`, { headers, signal: ac.signal });
+    const res = await fetch(`${baseUrl}${sessionReadPrefix(transport)}/session/${sessionId}/message`, { headers, signal: ac.signal });
     if (!res.ok) return;
     const data = (await res.json()) as unknown;
-    const messages = Array.isArray(data)
-      ? data
-      : Array.isArray((data as Record<string, unknown>)?.messages)
-        ? ((data as Record<string, unknown>).messages as unknown[])
-        : [];
+    // v0.4.14 v2 信封兼容：{data:[...]}（v2 分页）或裸数组/裸 {messages}（v1）
+    const list =
+      Array.isArray(data)
+        ? data
+        : Array.isArray((data as Record<string, unknown>)?.data)
+          ? ((data as Record<string, unknown>).data as unknown[])
+          : Array.isArray((data as Record<string, unknown>)?.messages)
+            ? ((data as Record<string, unknown>).messages as unknown[])
+            : [];
+    const messages = list;
     for (const m of messages) {
       const msg = (m ?? {}) as Record<string, unknown>;
       const info = (msg.info ?? {}) as Record<string, unknown>;
       const messageId = (info.id as string | undefined) ?? (msg.id as string | undefined);
+      // v0.4.14 v2：{type:"idle", outcome} 消息 = 会话终态补结算信号（事件断线窗口丢失时兜底）
+      if (msg.type === "idle") {
+        handleStructured({ kind: "status", ts: new Date().toISOString(), status: "idle" });
+        continue;
+      }
+      // v0.4.14 v2 assistant 消息：content:[{type:"text",text}]（v1 是 parts 数组）
+      const contents = Array.isArray(msg.content) ? (msg.content as Record<string, unknown>[]) : [];
+      if (contents.length > 0) {
+        contents.forEach((c, i) => {
+          if (!c) return;
+          const ctype = c.type as string | undefined;
+          const key = String(c.id ?? `${messageId}:${i}:${ctype ?? "unknown"}`);
+          if (seenKeys.has(key)) return;
+          seenKeys.add(key);
+          if (ctype === "text" && typeof c.text === "string") {
+            handleStructured({ kind: "text", ts: new Date().toISOString(), text: c.text, messageId: messageId ?? undefined });
+          } else if (ctype === "tool" || ctype === "toolCall") {
+            handleStructured({
+              kind: "tool_use",
+              ts: new Date().toISOString(),
+              tool: (c.tool as string | undefined) ?? (c.name as string | undefined),
+              toolState: typeof c.state === "string" ? c.state : "completed",
+              input: c.input,
+              output: c.output,
+              messageId: messageId ?? undefined,
+            });
+          }
+        });
+        continue;
+      }
       const parts = Array.isArray(msg.parts) ? (msg.parts as Record<string, unknown>[]) : [];
       parts.forEach((part, i) => {
         if (!part) return;
@@ -810,8 +950,11 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
       if (sessionJson) {
         usage = extractUsage(sessionJson);
       } else {
-        const res = await fetch(`${baseUrl}/session/${sessionId}`, { headers, signal: ac.signal });
-        if (res.ok) usage = extractUsage((await res.json()) as Record<string, unknown>);
+        const res = await fetch(`${baseUrl}${sessionReadPrefix(transport)}/session/${sessionId}`, { headers, signal: ac.signal });
+        if (res.ok) {
+          const raw = (await res.json()) as Record<string, unknown>;
+          usage = extractUsage(raw.data && typeof raw.data === "object" ? (raw.data as Record<string, unknown>) : raw);
+        }
       }
     } catch {
       // 结算读不到 session 数据不阻断终态写入
@@ -842,21 +985,27 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
       return cause === "max_duration" ? finalize("timeout", `timeout after ${maxDurationMs}ms`) : null;
     }
     trackEvent("session_check", { cause, sessionId });
+    // v0.4.14（audit P1-4/F5）：核查 fetch 加 10s 超时 —— 旧版 checkAc 从未挂 timer，
+    // serve 悬挂时任务永久 running 且无 lost 兜底（pid=serve 恒活）
     const checkAc = new AbortController();
+    const checkTimer = setTimeout(() => checkAc.abort(), 10_000);
     let state: SessionState = "error";
     let httpStatus: number | undefined;
     let sessionJson: Record<string, unknown> | undefined;
     try {
-      const res = await fetch(`${baseUrl}/session/${sessionId}`, { headers, signal: checkAc.signal });
+      const res = await fetch(`${baseUrl}${sessionReadPrefix(transport)}/session/${sessionId}`, { headers, signal: checkAc.signal });
       httpStatus = res.status;
       if (res.ok) {
-        sessionJson = (await res.json()) as Record<string, unknown>;
+        const raw = (await res.json()) as Record<string, unknown>;
+        sessionJson = raw.data && typeof raw.data === "object" ? (raw.data as Record<string, unknown>) : raw;
         state = parseSessionState(sessionJson);
       } else {
         state = res.status === 404 ? "missing" : "error";
       }
     } catch {
-      state = "error"; // 网络失败按「报错」分支处理，产出探测兜底
+      state = "error"; // 网络失败/超时按「报错」分支处理，产出探测兜底
+    } finally {
+      clearTimeout(checkTimer);
     }
     if (cause === "idle_silence" && maxFired) return null; // 核查期间总时长兜底已触发，交由 max 流程结算
 
@@ -866,6 +1015,27 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
       return await settleSuccess(sessionJson);
     }
     if (state === "missing" || state === "error") {
+      // v0.4.14（audit P1-3/F4）：瞬时错误不立即判死 —— error 态走与 running 相同的
+      // 连续核查计数，连续 sessionCheckMaxRetries 次仍 error 才结算（网络抖动/反代 502 可自愈）；
+      // missing（404 会话真不存在）仍立即判死
+      if (state === "error") {
+        consecutiveErrorChecks += 1;
+        trackEvent("session_check_error", { cause, consecutive: consecutiveErrorChecks, httpStatus: httpStatus ?? null });
+        if (cause === "max_duration" && consecutiveErrorChecks >= 2) {
+          const hasOutput = probeWorkspaceOutput(opts.cwd);
+          trackEvent("output_detected", { hasOutput });
+          return finalize("timeout", `timeout after ${maxDurationMs}ms（核查连续失败 ${consecutiveErrorChecks} 次）`, { hasOutput });
+        }
+        if (cause === "idle_silence" && consecutiveErrorChecks >= sessionCheckMaxRetries) {
+          const hasOutput = probeWorkspaceOutput(opts.cwd);
+          trackEvent("output_detected", { hasOutput, state, httpStatus: httpStatus ?? null });
+          const detail = `会话核查连续 ${consecutiveErrorChecks} 次失败（GET /session/${sessionId} → ${httpStatus ? `HTTP ${httpStatus}` : "连接失败"}）；提示：opencode v2 端点为 /api/session，如 adapter 未配 paths 请更新配置`;
+          const reason = hasOutput ? `${detail}；工作区有未提交产出，建议核查而非重派` : detail;
+          return finalize("failed", reason, { hasOutput });
+        }
+        return null; // 继续观察（重挂 SSE）
+      }
+      consecutiveErrorChecks = 0;
       const hasOutput = probeWorkspaceOutput(opts.cwd);
       trackEvent("output_detected", { hasOutput, state, httpStatus: httpStatus ?? null });
       const detail =
@@ -875,7 +1045,8 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
       const reason = hasOutput ? `${detail}；工作区有未提交产出，建议核查而非重派` : detail;
       return finalize("failed", reason, { hasOutput });
     }
-    // running / unknown：会话仍存活
+    // running / unknown：会话仍存活（顺带重置 error 计数）
+    consecutiveErrorChecks = 0;
     consecutiveRunningChecks += 1;
     trackEvent("session_still_running", { cause, consecutive: consecutiveRunningChecks });
     if (cause === "max_duration") {
@@ -895,13 +1066,25 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
     return null; // 重挂 SSE（Last-Event-ID 续传 + /message 补拉）继续观察
   };
 
+  // v0.4.14（audit P1-10③/②-1）：权限超时守护独立 interval —— 旧版只在 SSE 循环节拍执行，
+  // 长事件流/禁 idle（idleTimeoutMs=0）时永不触发，30 分钟自动 reject 形同虚设。
+  // 60s 轻量节拍；任务终态后清理（finally 段）。
+  let permGuardTimer: ReturnType<typeof setInterval> | null = null;
+  if (permissionCfg.enabled && opts.idleTimeoutMs !== 0) {
+    permGuardTimer = setInterval(() => {
+      void guardPermissionTimeout().catch(() => {});
+    }, 60_000);
+    permGuardTimer.unref?.();
+  }
+
   try {
     if (opts.forkFromSessionId) {
       const forkTemplate =
         (adapter.delegate as { fork?: string | { path?: string } } | undefined)?.fork ?? undefined;
       const forkCfg =
         typeof forkTemplate === "string" ? { path: forkTemplate } : (forkTemplate ?? undefined);
-      const forkPath = (forkCfg?.path ?? DEFAULT_FORK_PATH).replace(
+      // v0.4.14：adapter delegate.fork > transport.paths.fork > v1 缺省
+      const forkPath = (forkCfg?.path ?? paths.fork).replace(
         "{sessionId}",
         opts.forkFromSessionId,
       );
@@ -912,36 +1095,37 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
         signal: ac.signal,
       });
       if (!res.ok) throw new HttpError(res.status, `POST ${forkPath} → HTTP ${res.status}`);
-      const data = (await res.json()) as Record<string, unknown>;
+      const data = unwrap(await res.json());
       const forked = (data?.id as string | undefined) ?? ((data?.session as Record<string, unknown>)?.id as string | undefined);
       if (!forked) throw new Error(`POST ${forkPath} 响应缺少 id`);
       sessionId = forked;
       ledger.append({ ...base, sessionId });
     } else if (!opts.resumeSessionId) {
-      const res = await fetch(`${baseUrl}/session`, {
+      const res = await fetch(`${baseUrl}${paths.session}`, {
         method: "POST",
         headers: jsonHeaders,
         body: JSON.stringify({ title: base.title }),
         signal: ac.signal,
       });
-      if (!res.ok) throw new HttpError(res.status, `POST /session → HTTP ${res.status}`);
-      const data = (await res.json()) as Record<string, unknown>;
+      if (!res.ok) throw new HttpError(res.status, `POST ${paths.session} → HTTP ${res.status}`);
+      const data = unwrap(await res.json());
       const created = (data?.id as string | undefined) ?? ((data?.session as Record<string, unknown>)?.id as string | undefined);
-      if (!created) throw new Error("POST /session 响应缺少 id");
+      if (!created) throw new Error(`POST ${paths.session} 响应缺少 id`);
       sessionId = created;
       ledger.append({ ...base, sessionId });
     } else {
       ledger.append({ ...base, sessionId });
     }
 
-    const promptRes = await fetch(`${baseUrl}/session/${sessionId}/prompt_async`, {
+    const promptPath = paths.prompt.replace("{sessionId}", sessionId as string);
+    const promptRes = await fetch(`${baseUrl}${promptPath}`, {
       method: "POST",
       headers: jsonHeaders,
-      body: JSON.stringify({ parts: [{ type: "text", text: opts.prompt }] }),
+      body: promptBody(transport, opts.prompt),
       signal: ac.signal,
     });
     if (!promptRes.ok) {
-      throw new HttpError(promptRes.status, `POST /session/${sessionId}/prompt_async → HTTP ${promptRes.status}`);
+      throw new HttpError(promptRes.status, `POST ${promptPath} → HTTP ${promptRes.status}`);
     }
 
     let reconnects = 0;
@@ -969,7 +1153,7 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
         continue;
       }
       try {
-        const res = await fetch(`${baseUrl}/event`, {
+        const res = await fetch(`${baseUrl}${paths.event}`, {
           headers: {
             ...headers,
             accept: SSE_ACCEPT,
@@ -977,7 +1161,7 @@ async function executeHttpTask(opts: HttpRunOptions, base: TaskRecord): Promise<
           },
           signal: streamAc.signal,
         });
-        if (!res.ok || !res.body) throw new HttpError(res.status, `SSE /event → HTTP ${res.status}`);
+        if (!res.ok || !res.body) throw new HttpError(res.status, `SSE ${paths.event} → HTTP ${res.status}`);
         reconnects = 0;
         await consumeSse(res.body, (data, id) => {
           if (id) lastEventId = id;

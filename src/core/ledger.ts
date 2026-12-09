@@ -499,20 +499,37 @@ export class Ledger {
   /**
    * 写入（upsert 合并）任务记录：同 id 后写覆盖前写的非空字段。
    * 兼容 v0.1 的 append-only 语义（running → 终态两次追加）。
+   *
+   * v0.4.14 修复（audit P0-3/S-1/F12 双路同判）：
+   * ① 读-合并-写非原子 → 改单条 ON CONFLICT upsert，合并语义用 COALESCE 表达：
+   *    新值 NULL 时保留旧值（excluded 列 COALESCE 旧行），同 id 并发写不再丢更新。
+   * ② 状态机单调性：终态（success/failed/timeout/lost）拒绝被 running/waiting 覆盖
+   *    （显式 forceStatus=true 可越级，供 sweep 补写 lost 终态）。
    */
-  append(rec: TaskRecord): void {
+  append(rec: TaskRecord, opts?: { forceStatus?: boolean }): void {
     const db = this.ready();
-    const existing = this.getById(rec.id);
-    const merged: TaskRecord = { ...existing, ...rec };
-    if (rec.status !== undefined) merged.status = normalizeStatus(rec.status);
-    const row = recordToRow(merged);
+    const incoming: TaskRecord = { ...rec };
+    if (rec.status !== undefined) incoming.status = normalizeStatus(rec.status);
+    const row = recordToRow(incoming);
     const cols = TASK_COLUMNS.filter((c) => row[c] !== undefined);
     const placeholders = cols.map(() => "?").join(", ");
-    const updates = cols.filter((c) => c !== "id").map((c) => `${c} = excluded.${c}`);
+    // COALESCE：新值为 NULL 时保留旧值（跨连接/进程并发不丢字段）
+    const updates = cols
+      .filter((c) => c !== "id")
+      .map((c) => `${c} = COALESCE(excluded.${c}, task.${c})`);
+    // 终态保护：旧行已是终态时，仅允许 forceStatus 或终态→终态更新
+    const FINAL_STATES = `(\n      SELECT CASE WHEN task.status IN ('success','failed','timeout','lost')
+        THEN CASE
+          WHEN ? = 1 THEN 1  -- forceStatus
+          WHEN excluded.status IN ('success','failed','timeout','lost') THEN 1
+          ELSE 0 END
+        ELSE 1 END\n    )`;
+    const force = opts?.forceStatus ? 1 : 0;
     db.prepare(
       `INSERT INTO task (${cols.join(", ")}) VALUES (${placeholders})
-       ON CONFLICT(id) DO UPDATE SET ${updates.length ? updates.join(", ") : "id = id"}`,
-    ).run(...cols.map((c) => row[c]));
+       ON CONFLICT(id) DO UPDATE SET ${updates.length ? updates.join(", ") : "id = id"}
+       WHERE ${FINAL_STATES}`,
+    ).run(...cols.map((c) => row[c]), force);
   }
 
   getById(id: string): TaskRecord | undefined {
@@ -555,21 +572,23 @@ export class Ledger {
     return rows.map(rowToRecord);
   }
 
-  /** 事件批量写入（单事务）；seq 在 task 内自增，调用方无需指定 */
+  /**
+   * 事件批量写入（单事务）；seq 在 task 内自增，调用方无需指定。
+   * v0.4.14 修复（audit P1-9/F14 双路同判）：seq 改在 BEGIN IMMEDIATE 事务内
+   * 从 SELECT MAX(seq) 原子读起 —— 多 Ledger 实例/多进程写同一库不再互相覆盖丢事件。
+   * 进程内 seqCounters 仅作读优化缓存，以事务内回读值为准。
+   */
   addEvents(taskId: string, events: Array<Omit<LedgerEvent, "taskId" | "seq">>): void {
     if (events.length === 0) return;
     const db = this.ready();
     // node:sqlite 默认启用外键：合成任务 id（hb_watchdog/hb_selfcheck 等系统事件流）自动补父行
     db.prepare("INSERT OR IGNORE INTO task (id, harness, transport, status) VALUES (?, '__system__', 'cli', 'running')").run(taskId);
-    let seq = this.seqCounters.get(taskId) ?? -1;
-    if (seq < 0) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
       const r = db
         .prepare("SELECT COALESCE(MAX(seq), -1) AS max_seq FROM task_event WHERE task_id = ?")
         .get(taskId) as { max_seq: number } | undefined;
-      seq = r?.max_seq ?? -1;
-    }
-    db.exec("BEGIN IMMEDIATE");
-    try {
+      let seq = r?.max_seq ?? -1;
       const stmt = db.prepare(
         "INSERT OR REPLACE INTO task_event (task_id, seq, type, payload, ts) VALUES (?, ?, ?, ?, ?)",
       );
@@ -730,6 +749,8 @@ export interface CostSummary {
 
 /** v0.3.1 成本核算：对过滤后的任务集做 cost/tokens 汇总 */
 export function summarizeCost(records: TaskRecord[]): CostSummary {
+  // v0.4.14（audit F11）：__system__ 合成父行不计入成本汇总（同 harness_status 过滤口径）
+  records = records.filter((r) => r.harness !== "__system__");
   const sum = {
     tasks: records.length,
     withCost: 0,

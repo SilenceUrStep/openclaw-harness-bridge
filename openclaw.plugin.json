@@ -2,7 +2,7 @@
   "id": "harness-bridge",
   "name": "Harness Bridge",
   "description": "Register, configure, delegate and monitor coding-agent harnesses (OpenCode, Claude Code, Codex CLI, ...) from OpenClaw.",
-  "version": "0.4.13",
+  "version": "0.4.14",
   "configSchema": {
     "type": "object",
     "properties": {
@@ -159,6 +159,100 @@
             "description": "连续会话核查仍 running 的告警阈值次数，默认 3"
           }
         }
+      },
+      "agentOpsLogEnabled": {
+        "type": "boolean",
+        "description": "v0.4.5 agent 层操作日志开关（默认开启）"
+      },
+      "agentOpsLogFile": {
+        "type": "string",
+        "description": "v0.4.5 agent 层操作日志文件路径，默认 <dataDir>/agent-ops.log"
+      },
+      "agentOpsLogMaxBytes": {
+        "type": "number",
+        "description": "v0.4.6 agent-ops 轮转阈值字节，默认 10MB，0=禁用"
+      },
+      "agentOpsLogKeep": {
+        "type": "number",
+        "description": "v0.4.6 agent-ops 轮转保留份数，默认 7"
+      },
+      "dailyReport": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "台账日报推送开关，默认开启"
+          },
+          "hour": {
+            "type": "number",
+            "description": "日报推送时刻（Asia/Shanghai 小时），默认 21"
+          }
+        }
+      },
+      "worktree": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "v0.4.8 worktree 隔离开关（默认 false）"
+          }
+        }
+      },
+      "doctorSchedule": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "v0.4.8 doctor 定时体检开关，默认开启"
+          },
+          "hour": {
+            "type": "number",
+            "description": "体检时刻（Asia/Shanghai 小时），默认 8"
+          }
+        }
+      },
+      "hostVersionOverride": {
+        "type": "string",
+        "description": "v0.4.8 宿主版本覆盖，跳过特性检测"
+      },
+      "permissionAsk": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "v0.4.12 权限 ask 通道开关，默认 true"
+          },
+          "timeoutMs": {
+            "type": "number",
+            "description": "权限挂起超时毫秒，默认 1800000"
+          }
+        }
+      },
+      "firstRun": {
+        "type": "object",
+        "properties": {
+          "onboarding": {
+            "type": "boolean",
+            "description": "v0.4.13 首次加载引导开关，默认 false"
+          }
+        }
+      },
+      "wakeAgent": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "v0.4.12 终态唤醒开关，默认 false"
+          },
+          "timeoutMs": {
+            "type": "number",
+            "description": "注入超时毫秒，默认 15000"
+          },
+          "sessionKey": {
+            "type": "string",
+            "description": "注入目标会话 key"
+          }
+        }
       }
     }
   },
@@ -167,12 +261,13 @@
   },
   "contracts": {
     "tools": [
-      "harness_list",
       "harness_doctor",
-      "harness_sync_models",
-      "harness_run",
+      "harness_list",
       "harness_mount",
-      "harness_status"
+      "harness_permission",
+      "harness_run",
+      "harness_status",
+      "harness_sync_models"
     ]
   }
 }

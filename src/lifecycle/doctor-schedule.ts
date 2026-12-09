@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawnAlert } from "../core/alert-spawn.js";
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import type { BridgeConfig } from "../core/adapters.js";
 import { runDoctor, type DoctorReport } from "./doctor.js";
@@ -131,21 +131,16 @@ export async function runScheduledDoctorOnce(opts: ScheduledDoctorOptions): Prom
     // 事件写失败不阻断推送
   }
   if (errorChecks.length > 0 && opts.notifyCommand?.trim()) {
-    try {
-      const now = new Date();
-      const child = spawn("bash", ["-c", opts.notifyCommand], {
-        env: {
-          ...process.env,
-          HB_ALERT: "doctor_report",
-          HB_DETAIL: buildDetail(report),
-          HB_TIME: now.toISOString(),
-        },
-        stdio: "ignore",
-      });
-      child.unref?.();
-    } catch {
-      // 推送失败 fail-open（不标记失败，仅本次丢失）
-    }
+    // v0.4.14：统一 spawnAlert（治 P0-4；内部已兜底 error/throw，无需外层 try/catch）
+    const now = new Date();
+    spawnAlert(opts.notifyCommand, {
+      alert: "doctor_report",
+      env: {
+        HB_ALERT: "doctor_report",
+        HB_DETAIL: buildDetail(report),
+        HB_TIME: now.toISOString(),
+      },
+    });
   }
   sentDates.set(today, true);
   // 只留最近 7 天标记，防长驻进程缓慢膨胀

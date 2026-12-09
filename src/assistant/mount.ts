@@ -1,3 +1,4 @@
+import path from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { expandHome, type Adapter } from "../core/adapters.js";
 import { setAtPath, walkPointer } from "../core/params.js";
@@ -44,6 +45,8 @@ export function mountAdapterKnowledge(
     report.error = `MVP 仅支持 opencode-json 格式，当前格式: ${mount.format}`;
     return report;
   }
+  // v0.4.14（audit ④-1/P1-13①）：放行路径先解析绝对化，防 ~ 字面量/相对路径写进放行清单静默失效
+  opts.path = path.resolve(expandHome(opts.path));
   const file = expandHome(mount.configPath);
   report.configFile = file;
   if (!existsSync(file)) {

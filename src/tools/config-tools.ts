@@ -35,7 +35,13 @@ export function buildConfigTools(deps: ToolDeps, tool: any) {
           }),
           execute: async (params: any, config: any) => {
             const cfg = config as BridgeConfig;
-            const dict = loadParamDict(deps.paramDictFile(cfg));
+            // v0.4.14（audit ④-2）：字典读失败转报告体，不抛异常 —— 本工具默认语义是「只出报告」
+            let dict;
+            try {
+              dict = loadParamDict(deps.paramDictFile(cfg));
+            } catch (err) {
+              return { error: `模型参数字典读失败: ${(err as Error).message}` };
+            }
             const apply = params.apply === true;
             let adapters = listAdapters(cfg).filter(
               (a) => a.config?.modelConfig || a.modelSync?.format === "dsh-patch",

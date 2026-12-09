@@ -15,8 +15,18 @@
       "passwordEnv": "OPENCODE_SERVER_PASSWORD"
     },
     "directoryHeader": "x-opencode-directory",
-    "healthCheck": { "method": "GET", "path": "/session", "expectStatus": 200 },
-    "fallback": { "type": "cli" }
+    "healthCheck": { "method": "GET", "path": "/api/info", "expectStatus": 200 },
+    "versionPath": "/api/info",
+    "fallback": { "type": "cli" },
+    "paths": {
+      "session": "/api/session",
+      "prompt": "/api/session/{sessionId}/prompt",
+      "event": "/api/event",
+      "fork": "/api/session/{sessionId}/fork",
+      "permissionList": "/api/permission/request",
+      "permissionReply": "/api/session/{sessionId}/permission/{requestId}/reply",
+      "version": "/api/info"
+    }
   },
   "delegate": {
     "run": ["opencode", "run", "{prompt}"],

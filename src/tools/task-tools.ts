@@ -453,7 +453,9 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
               const recs = ledger.legacyLatest(filter);
               return { legacy: true, total: recs.length, returned: Math.min(recs.length, limit), tasks: recs.slice(0, limit) };
             }
-            const recs = ledger.latest(filter);
+            // v0.4.14（audit F11）：过滤 __system__ 合成父行（watchdog/doctor 等常驻事件流）
+            // —— statusline 已过滤，harness_status 摘要模式同样剔除，不再计假任务/假成本
+            const recs = ledger.latest(filter).filter((r: TaskRecord) => r.harness !== "__system__");
             const tasks: TaskRecord[] = recs.slice(0, limit).map((r: any) => {
               if (r.status === "running" && r.pid && !processAlive(r.pid)) {
                 const lost: TaskRecord = {

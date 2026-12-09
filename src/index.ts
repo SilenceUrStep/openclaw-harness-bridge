@@ -277,8 +277,10 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
           const next = appendStatusLine(event.content, line);
           if (next === event.content) return;
           return { content: next };
-        } catch {
-          return; // fail-open：状态行失败绝不阻断消息发送
+        } catch (err) {
+          // v0.4.14（audit P0-4）：fail-open 保留，但留痕供排障（告警链坏掉不再零信号）
+          try { console.error(`[harness-bridge] statusline hook failed: ${(err as Error).message}`); } catch { /* 忽略 */ }
+          return;
         }
       });
     }
@@ -294,8 +296,10 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
             taskboardFile: cfg.taskboardFile,
           });
           return ctx ? { appendContext: ctx } : undefined;
-        } catch {
-          return; // fail-open：注入失败不阻断回合
+        } catch (err) {
+          // v0.4.14（audit P0-4）：留痕
+          try { console.error(`[harness-bridge] turn_prepare hook failed: ${(err as Error).message}`); } catch { /* 忽略 */ }
+          return;
         }
       });
     }

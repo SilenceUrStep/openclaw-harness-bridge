@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it, vi, beforeEach } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { buildDailyReport } from "../../src/observability/daily-report.js";
 import { Ledger, type TaskRecord } from "../../src/core/ledger.js";
 
@@ -137,6 +137,12 @@ describe("registerDailyReport 推送类型标记（v0.4.7）", () => {
   beforeEach(() => {
     spawnMock.mockReset();
     spawnMock.mockReturnValue({ unref: () => {} });
+    // v0.4.14：sent 状态文件隔离到临时目录（防真实 SENT_FILE 预置当日标记导致 spawn 0 次）
+    process.env.HB_SENT_FILE = path.join(tmpdir(), `hb-daily-sent-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
+  });
+  afterEach(() => {
+    try { rmSync(process.env.HB_SENT_FILE, { force: true }); } catch { /* 隔离文件清理失败不影响 */ }
+    delete process.env.HB_SENT_FILE;
   });
 
   it("推送时 env 带 HB_ALERT=daily_report，不再掉进 task_failed 分支", async () => {

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawnAlert } from "../core/alert-spawn.js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { listAdapters, resolveDataDir, type BridgeConfig } from "../core/adapters.js";
@@ -212,22 +212,17 @@ export function recordSelfCheckReport(ledger: Ledger, report: SelfCheckReport): 
 export function pushSelfCheckNotify(notifyCommand: string | undefined, report: SelfCheckReport): void {
   if (!notifyCommand) return;
   const lines = report.items.map((i) => `${i.skipped ? "SKIP" : i.pass ? "PASS" : "FAIL"} ${i.name}: ${i.detail}`);
-  try {
-    const child = spawn("bash", ["-c", notifyCommand], {
-      env: {
-        ...process.env,
-        HB_ALERT: "selfcheck",
-        HB_SELFCHECK: report.allGreen ? "all_green" : "anomalies",
-        HB_HOST_VERSION: report.hostVersion,
-        HB_DETAIL: lines.join("\n").slice(0, 1200),
-        HB_TIME: report.startedAt,
-      },
-      stdio: "ignore",
-    });
-    child.unref?.();
-  } catch {
-    // 推送失败不影响主流程
-  }
+  // v0.4.14：统一 spawnAlert（治 P0-4）
+  spawnAlert(notifyCommand, {
+    alert: "selfcheck",
+    env: {
+      HB_ALERT: "selfcheck",
+      HB_SELFCHECK: report.allGreen ? "all_green" : "anomalies",
+      HB_HOST_VERSION: report.hostVersion,
+      HB_DETAIL: lines.join("\n").slice(0, 1200),
+      HB_TIME: report.startedAt,
+    },
+  });
 }
 
 /**

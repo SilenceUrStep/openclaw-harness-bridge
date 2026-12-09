@@ -36,6 +36,10 @@ export function sweepLostTasks(ledger: Ledger, opts: SweepLostOptions = {}): Swe
   }
   for (const r of candidates) {
     if (r.pid == null) continue;
+    // v0.4.14（audit F3/F9 同根）：http/stdio-rpc 任务 pid=serve 常驻进程恒活，
+    // 进程存活判定只对 cli transport 有效；serve 型任务的超时/lost 由 runner 内部核查兜底
+    const tk = r.transport;
+    if (tk != null && tk !== "cli") continue;
     if (isAlive(r.pid)) continue;
     if (r.finishedAt) continue; // 已有退出记录（兜底：过滤竞态）
     const lastActivity = r.startedAt ?? r.createdAt;

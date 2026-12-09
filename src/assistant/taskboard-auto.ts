@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { expandHome } from "../core/adapters.js";
 
 /**
@@ -13,12 +13,26 @@ import { expandHome } from "../core/adapters.js";
 const AUTO_SECTION = "## 🤖 自动登记";
 const PENDING_PREFIX = "pending:";
 
-function readTaskboard(file: string): string {
+/**
+ * v0.4.14 修复（audit P0-2）：读失败返回 null 并让调用方放弃本次写入。
+ * 旧版读失败返回空串继续覆写 —— 用户手工 taskboard 内容会被一行自动登记永久覆盖。
+ * 文件不存在（ENOENT）视为首次创建（返回空串可写）；其他读失败（权限/IO 竞争）返回 null。
+ */
+function readTaskboard(file: string): string | null {
   try {
     return readFileSync(file, "utf8");
-  } catch {
-    return "";
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return existsSync(file) ? null : ""; // ENOENT 但文件存在 = 竞争窗口，放弃
+    return null;
   }
+}
+
+/** 读到 null（不可读）时静默放弃写入；返回 null 表示本轮跳过 */
+function withTaskboard(file: string, fn: (text: string) => string): boolean {
+  const text = readTaskboard(file);
+  if (text === null) return false;
+  return writeTaskboardAtomic(file, fn(text));
 }
 
 function writeTaskboardAtomic(file: string, content: string): boolean {
@@ -48,28 +62,31 @@ export function registerDispatch(taskboardFile: string, harness: string, prompt:
     const key = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
     const time = new Date().toTimeString().slice(0, 5);
     const entry = `- [auto:${PENDING_PREFIX}${key}] ${harness}·${snippet(prompt)}（${time}派发）`;
-    const text = readTaskboard(file);
-    let out: string;
-    if (text.includes(AUTO_SECTION)) {
-      out = text.replace(AUTO_SECTION, `${AUTO_SECTION}\n${entry}`);
-    } else {
+    const ok = withTaskboard(file, (text) => {
+      if (text.includes(AUTO_SECTION)) {
+        return text.replace(AUTO_SECTION, `${AUTO_SECTION}\n${entry}`);
+      }
       const base = text.trimEnd();
-      out = (base ? `${base}\n\n` : "") + `${AUTO_SECTION}\n${entry}\n`;
-    }
-    return writeTaskboardAtomic(file, out) ? key : null;
+      return (base ? `${base}\n\n` : "") + `${AUTO_SECTION}\n${entry}\n`;
+    });
+    return ok ? key : null;
   } catch {
     return null; // fail-open
   }
 }
 
-/** after_tool_call 成功：pending 条目绑定真实 taskId */
+/** after_tool_call 成功：pending 条目绑定真实 taskId（未命中不写盘） */
 export function bindTaskId(taskboardFile: string, key: string, taskId: string): boolean {
   try {
     const file = expandHome(taskboardFile);
-    const text = readTaskboard(file);
-    const updated = text.replace(`[auto:${PENDING_PREFIX}${key}]`, `[auto:${taskId}]`);
-    if (updated === text) return false;
-    return writeTaskboardAtomic(file, updated);
+    let changed = false;
+    const ok = withTaskboard(file, (text) => {
+      const updated = text.replace(`[auto:${PENDING_PREFIX}${key}]`, `[auto:${taskId}]`);
+      if (updated === text) return text;
+      changed = true;
+      return updated;
+    });
+    return ok && changed;
   } catch {
     return false;
   }
@@ -79,11 +96,15 @@ export function bindTaskId(taskboardFile: string, key: string, taskId: string): 
 export function removeEntry(taskboardFile: string, key: string): boolean {
   try {
     const file = expandHome(taskboardFile);
-    const text = readTaskboard(file);
-    const lines = text.split("\n");
-    const out = lines.filter((l) => !l.includes(`[auto:${PENDING_PREFIX}${key}]`));
-    if (out.length === lines.length) return false;
-    return writeTaskboardAtomic(file, out.join("\n"));
+    let changed = false;
+    const ok = withTaskboard(file, (text) => {
+      const lines = text.split("\n");
+      const out = lines.filter((l) => !l.includes(`[auto:${PENDING_PREFIX}${key}]`));
+      if (out.length === lines.length) return text;
+      changed = true;
+      return out.join("\n");
+    });
+    return ok && changed;
   } catch {
     return false;
   }
@@ -96,21 +117,22 @@ export function removeEntry(taskboardFile: string, key: string): boolean {
 export function pruneFinished(taskboardFile: string, aliveTaskIds: Set<string>): number {
   try {
     const file = expandHome(taskboardFile);
-    const text = readTaskboard(file);
-    if (!text.includes(AUTO_SECTION)) return 0;
-    const lines = text.split("\n");
-    const out: string[] = [];
     let removed = 0;
-    for (const line of lines) {
-      const m = line.match(/^- \[auto:([^\]]+)\]/);
-      if (m && !m[1].startsWith(PENDING_PREFIX) && !aliveTaskIds.has(m[1])) {
-        removed += 1;
-        continue;
+    const ok = withTaskboard(file, (text) => {
+      if (!text.includes(AUTO_SECTION)) return text;
+      const lines = text.split("\n");
+      const out: string[] = [];
+      for (const line of lines) {
+        const m = line.match(/^- \[auto:([^\]]+)\]/);
+        if (m && !m[1].startsWith(PENDING_PREFIX) && !aliveTaskIds.has(m[1])) {
+          removed += 1;
+          continue;
+        }
+        out.push(line);
       }
-      out.push(line);
-    }
-    if (removed > 0) writeTaskboardAtomic(file, out.join("\n"));
-    return removed;
+      return removed > 0 ? out.join("\n") : text;
+    });
+    return ok ? removed : 0;
   } catch {
     return 0;
   }
