@@ -357,9 +357,10 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
           const key = autoRegMap.get(event.toolCallId);
           if (!key) return;
           autoRegMap.delete(event.toolCallId);
-          const result = event.result as { taskId?: string } | undefined;
-          if (result?.taskId) {
-            bindTaskId(tbFile, key, result.taskId);
+          const result = (event.result as { taskId?: string; details?: { taskId?: string } } | undefined);
+          const taskId = result?.taskId ?? result?.details?.taskId;
+          if (taskId) {
+            bindTaskId(tbFile, key, taskId);
           } else {
             removeEntry(tbFile, key); // 派发未成功不留痕
           }
