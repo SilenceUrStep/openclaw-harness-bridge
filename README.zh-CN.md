@@ -137,6 +137,13 @@ harness_status { }                                        // 查进度 / 结果
 | `harness_mount` | 把共享知识库目录挂载进 harness（external_directory 放行 + instructions 注入；dry-run/apply，幂等） |
 | `harness_permission` | v0.4.12 — OpenCode 权限 ask 人工批准通道：`action=list` 列出挂起权限请求（requestID/sessionID/权限名/参数详情，尽量映射所属任务 taskId）；`action=reply` 审批（`once` 仅本次放行 / `always` 永久放行 / `reject` 拒绝）。配合 permission_ask 告警使用；挂起超 `permissionAsk.timeoutMs`（默认 30 分钟）自动 reject |
 
+## v0.4.15 新特性
+
+- **exec 后台任务自动登记（补盲区）** — `before_tool_call` 捕获后台 `exec`（`background=true` 或 `yieldMs>0`），往 taskboard「🤖 自动登记」段写 pending 条目（命令摘要 40 字，带 `MM-DD HH:MM` 时间戳）；`after_tool_call` 用 process 会话句柄替代 taskId 绑定（`[auto:exec:<sessionId>]`），同步 `exec` 不登记。exec 会话不在 harness 台账，终态清理改为时间兜底：超 24h 先追加「（超期自动核销）」留痕，下一轮再移除（不静默删除）。
+- **状态行双源自愈** — 每 20 条出站消息（内存计数，重启重置无妨）触发一次自动段对账：`[auto:hb_*]` 台账状态非 running 即视为漂移移除；`[auto:exec:*]` 超 24h 移除。有修正时状态行尾追加「⚠ taskboard 漂移已自动修正 N 条」；🧑 等拍板段永不触碰。
+- **等拍板段超期提醒** — `buildStatusLine` 读取含「等拍板」的标题段，解析行内 `（MM-DD ...）` 日期括注，早于 7 天的条目计入并追加「（N 条等待项超 7 天待复核）」；纯提醒不删除。
+- 全程 fail-open：新逻辑全部 try/catch 兜底，taskboard/台账异常不阻断派发与消息发送；路径全部走配置（`taskboardFile` / `dataDir`），无写死。
+
 ## v0.4.13 新特性
 
 - **静默死区修复（成功通知 + 派单预警）** — 成功通知门槛默认从 5 分钟降为 **1 分钟**（`successNotifyMinDurationMs` 默认 `60000`；`wakeAgent.enabled` 关闭时成功通知是编排方对短任务唯一的完成信号）。后台派发（`harness_run` 传 `wait=false`）在 `wakeAgent` 关闭且任务可能低于通知门槛完成时，派单时刻即在返回体 `notes` 内联静默风险警告——死区在派单时暴露，而不是完成后才静默发现。

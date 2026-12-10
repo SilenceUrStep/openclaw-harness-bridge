@@ -63,10 +63,17 @@ import {
 import { loadParamDict } from "./core/params.js";
 import { switchDefaultModel, syncAdapterModels, syncDshPatch, switchDshDefaultModel } from "./assistant/sync.js";
 import { mountAdapterKnowledge } from "./assistant/mount.js";
-import { appendStatusLine, buildStatusLine, processAlive } from "./observability/statusline.js";
+import { appendStatusLine, buildStatusLine, processAlive, reconcileAutoSection } from "./observability/statusline.js";
 import { buildTurnContext } from "./assistant/turnprepare.js";
 import { MetricsSampler } from "./observability/metrics.js";
-import { registerDispatch, bindTaskId, removeEntry, pruneFinished } from "./assistant/taskboard-auto.js";
+import {
+  registerDispatch,
+  bindTaskId,
+  removeEntry,
+  pruneFinished,
+  shouldRegisterExec,
+  extractSessionIdFromResult,
+} from "./assistant/taskboard-auto.js";
 import { logAgentOps, shouldLogAgentOps } from "./observability/agent-ops-log.js";
 import { registerDailyReport } from "./observability/daily-report.js";
 import { registerDoctorSchedule } from "./lifecycle/doctor-schedule.js";
@@ -267,13 +274,24 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
     // v0.4 状态行钩子：出站消息强制追加「后台任务」状态行
     if (cfg.statusLineEnabled !== false) {
       activeHooks.push("message_sending");
+      /** v0.4.15 双源自愈：内存计数器每 20 条出站消息触发一次，不落盘（重启重置无妨） */
+      let outboundSinceReconcile = 0;
+      const RECONCILE_EVERY = 20;
       api.on("message_sending", async (event) => {
         try {
-          const line = buildStatusLine({
-            ledgerDbPath,
-            ledgerLegacyFile,
-            taskboardFile: cfg.taskboardFile,
-          });
+          let driftNote = "";
+          outboundSinceReconcile += 1;
+          if (outboundSinceReconcile >= RECONCILE_EVERY) {
+            outboundSinceReconcile = 0;
+            const fixed = reconcileAutoSection(cfg.taskboardFile, aliveRunningTaskIds(cfg), ledgerDbPath);
+            if (fixed > 0) driftNote = ` ⚠ taskboard 漂移已自动修正 ${fixed} 条`;
+          }
+          const line =
+            buildStatusLine({
+              ledgerDbPath,
+              ledgerLegacyFile,
+              taskboardFile: cfg.taskboardFile,
+            }) + driftNote;
           const next = appendStatusLine(event.content, line);
           if (next === event.content) return;
           return { content: next };
@@ -337,32 +355,58 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
     }
 
     // v0.4.2 自动登记：harness_run 派发自动写 taskboard「🤖 自动登记」段，治承诺悬空
+    // v0.4.15 扩展：exec 后台任务（background=true / yieldMs>0）同样自动登记，补 exec 盲区
     if (cfg.turnPrepareEnabled !== false && cfg.taskboardFile) {
       activeHooks.push("before_tool_call", "after_tool_call");
       const tbFile = cfg.taskboardFile as string;
       api.on("before_tool_call", async (event) => {
         try {
-          if (event.toolName !== "harness_run" || !event.toolCallId) return;
-          if (event.params?.wait === true) return; // 同步任务不登记
-          pruneFinished(tbFile, aliveRunningTaskIds(cfg));
-          const key = registerDispatch(tbFile, String(event.params?.harness ?? ""), String(event.params?.prompt ?? ""));
-          if (key) autoRegMap.set(event.toolCallId, key);
+          if (!event.toolCallId) return;
+          if (event.toolName === "harness_run") {
+            if (event.params?.wait === true) return; // 同步任务不登记
+            pruneFinished(tbFile, aliveRunningTaskIds(cfg));
+            const key = registerDispatch(tbFile, String(event.params?.harness ?? ""), String(event.params?.prompt ?? ""));
+            if (key) autoRegMap.set(event.toolCallId, key);
+            return;
+          }
+          // exec：仅后台（background=true 或 yieldMs>0）登记，同步 exec 不登记
+          if (event.toolName === "exec" && shouldRegisterExec(event.params)) {
+            pruneFinished(tbFile, aliveRunningTaskIds(cfg)); // 顺带时间兜底清理超期 exec 条目
+            const command = String(event.params?.command ?? "");
+            const key = registerDispatch(tbFile, "exec", command, { snippetLength: 40, withDate: true });
+            if (key) autoRegMap.set(event.toolCallId, key);
+          }
         } catch {
           return; // fail-open：登记失败不阻断派发
         }
       });
       api.on("after_tool_call", async (event) => {
         try {
-          if (event.toolName !== "harness_run" || !event.toolCallId) return;
-          const key = autoRegMap.get(event.toolCallId);
-          if (!key) return;
-          autoRegMap.delete(event.toolCallId);
-          const result = (event.result as { taskId?: string; details?: { taskId?: string } } | undefined);
-          const taskId = result?.taskId ?? result?.details?.taskId;
-          if (taskId) {
-            bindTaskId(tbFile, key, taskId);
-          } else {
-            removeEntry(tbFile, key); // 派发未成功不留痕
+          if (!event.toolCallId) return;
+          if (event.toolName === "harness_run") {
+            const key = autoRegMap.get(event.toolCallId);
+            if (!key) return;
+            autoRegMap.delete(event.toolCallId);
+            const result = (event.result as { taskId?: string; details?: { taskId?: string } } | undefined);
+            const taskId = result?.taskId ?? result?.details?.taskId;
+            if (taskId) {
+              bindTaskId(tbFile, key, taskId);
+            } else {
+              removeEntry(tbFile, key); // 派发未成功不留痕
+            }
+            return;
+          }
+          // exec：process 会话句柄 sessionId 替代 taskId，条目格式 [auto:exec:<sessionId>]
+          if (event.toolName === "exec") {
+            const key = autoRegMap.get(event.toolCallId);
+            if (!key) return;
+            autoRegMap.delete(event.toolCallId);
+            const sessionId = extractSessionIdFromResult(event.result);
+            if (sessionId) {
+              bindTaskId(tbFile, key, `exec:${sessionId}`);
+            } else {
+              removeEntry(tbFile, key); // 未拿到后台句柄（可能前台执行/失败）不留痕
+            }
           }
         } catch {
           return; // fail-open
