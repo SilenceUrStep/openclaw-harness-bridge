@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { openLedgerAt } from "../core/ledger.js";
 import { expandHome } from "../core/adapters.js";
+import { EXEC_TTL_MS, parseEntryTime } from "../assistant/taskboard-auto.js";
 
 export interface StatusLineSources {
   /** SQLite 台账路径（openLedgerAt 进程内单连接缓存，重复调用无 fd 泄漏） */
@@ -107,6 +108,158 @@ export function taskboardRunningItems(taskboardFile?: string): RunningItem[] {
   }
 }
 
+/** 自动登记段标题（含「自动登记」即可） */
+const AUTO_SECTION_RE = /^##\s+.*自动登记/;
+/** 等拍板段标题（含「等拍板」即可） */
+const WAITING_SECTION_RE = /^##\s+/;
+
+function inferMmDd(mm: number, dd: number, hh: number, mi: number, now: number): number {
+  const year = new Date(now).getFullYear();
+  let t = new Date(year, mm - 1, dd, hh, mi, 0, 0).getTime();
+  if (t - now > 24 * 3600_000) t = new Date(year - 1, mm - 1, dd, hh, mi, 0, 0).getTime();
+  return t;
+}
+
+/** 等待项行内日期括注（MM-DD 或 MM-DD HH:MM），无日期返回 null */
+function parseWaitingDate(line: string, now: number): number | null {
+  const m = line.match(/[（(]\s*(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?\s*[）)]/);
+  if (!m) return null;
+  return inferMmDd(Number(m[1]), Number(m[2]), Number(m[3] ?? 0), Number(m[4] ?? 0), now);
+}
+
+export interface ReconcileOptions {
+  /** 当前时间（测试注入） */
+  now?: number;
+  /** exec 条目超期时限（默认 24h） */
+  execTtlMs?: number;
+}
+
+/**
+ * v0.4.15 状态行双源自愈：只处理「🤖 自动登记」段内的 [auto: 条目。
+ * - [auto:exec:<sid>]：超 24h（或已带「超期自动核销」标记）即移除；
+ * - [auto:<taskId>]：taskId 存活或台账状态仍 running 则保留，否则视为漂移移除；
+ * - pending 条目保留（after_tool_call 未回，不能擅判）。
+ * 🧑 等拍板段等其它段一律不触碰。返回移除条数；任何异常 fail-open 返回 0。
+ */
+export function reconcileAutoSection(
+  taskboardFile: string | undefined,
+  aliveTaskIds: Set<string>,
+  ledgerDbPath?: string,
+  opts: ReconcileOptions = {},
+): number {
+  if (!taskboardFile) return 0;
+  const file = expandHome(taskboardFile);
+  if (!file || !existsSync(file)) return 0;
+  try {
+    const now = opts.now ?? Date.now();
+    const execTtlMs = opts.execTtlMs ?? EXEC_TTL_MS;
+    const text = readFileSync(file, "utf8");
+    const lines = text.split("\n");
+    let start = -1;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (AUTO_SECTION_RE.test(lines[i])) {
+        start = i;
+        break;
+      }
+    }
+    if (start < 0) return 0;
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i += 1) {
+      if (WAITING_SECTION_RE.test(lines[i])) {
+        end = i;
+        break;
+      }
+    }
+    let ledger: ReturnType<typeof openLedgerAt> | null = null;
+    const ledgerStatus = (id: string): string => {
+      if (!ledgerDbPath) return "unknown";
+      try {
+        ledger ??= openLedgerAt(ledgerDbPath);
+        return ledger.getById(id)?.status ?? "missing";
+      } catch {
+        return "unknown"; // 台账不可读时不误删
+      }
+    };
+    const kept: string[] = [];
+    let removed = 0;
+    for (let i = start; i < end; i += 1) {
+      const line = lines[i];
+      const m = line.match(/^- \[auto:([^\]]+)\]/);
+      if (!m) {
+        kept.push(line);
+        continue;
+      }
+      const id = m[1];
+      if (id.startsWith("pending:")) {
+        kept.push(line);
+        continue;
+      }
+      if (id.startsWith("exec:")) {
+        const expired = line.includes("超期自动核销");
+        const t = parseEntryTime(line, now);
+        if (expired || (t !== null && now - t > execTtlMs)) {
+          removed += 1;
+          continue;
+        }
+        kept.push(line);
+        continue;
+      }
+      if (aliveTaskIds.has(id)) {
+        kept.push(line);
+        continue;
+      }
+      const st = ledgerStatus(id);
+      if (st === "running" || st === "unknown") {
+        kept.push(line);
+        continue;
+      }
+      removed += 1; // 非 running / 台账无记录 = 漂移
+    }
+    if (removed === 0) return 0;
+    const next = [...lines.slice(0, start), ...kept, ...lines.slice(end)].join("\n");
+    const tmp = `${file}.hbreconcile.tmp`;
+    writeFileSync(tmp, next, "utf8");
+    renameSync(tmp, file);
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+
+export interface WaitingOptions {
+  /** 当前时间（测试注入） */
+  now?: number;
+  /** 超期天数阈值（默认 7） */
+  overdueDays?: number;
+}
+
+/**
+ * v0.4.15 等拍板段超期统计（纯提醒不删除）：
+ * 模糊匹配含「等拍板」的标题段，行内 MM-DD 日期括注早于阈值（默认 7 天）即计数；
+ * 无日期条目跳过（不猜）。返回超期条数；异常 fail-open 返回 0。
+ */
+export function countOverdueWaiting(taskboardFile?: string, opts: WaitingOptions = {}): number {
+  if (!taskboardFile) return 0;
+  const file = expandHome(taskboardFile);
+  if (!file || !existsSync(file)) return 0;
+  try {
+    const now = opts.now ?? Date.now();
+    const cutoff = now - (opts.overdueDays ?? 7) * 24 * 3600_000;
+    const text = readFileSync(file, "utf8");
+    const block = text.split(/^##\s+/m).find((b) => b.split("\n")[0].includes("等拍板"));
+    if (!block) return 0;
+    let n = 0;
+    for (const line of block.split("\n").slice(1)) {
+      if (!/^\s*[-*]\s+/.test(line)) continue;
+      const t = parseWaitingDate(line, now);
+      if (t !== null && t < cutoff) n += 1;
+    }
+    return n;
+  } catch {
+    return 0;
+  }
+}
+
 export function formatStatusLine(items: RunningItem[]): string {
   if (items.length === 0) return "后台任务：无";
   const shown = items
@@ -127,7 +280,13 @@ export function buildStatusLine(sources: StatusLineSources, budgetMs = 50): stri
   if (Date.now() - start < budgetMs) {
     items.push(...taskboardRunningItems(sources.taskboardFile));
   }
-  return formatStatusLine(items);
+  let overdueWaitings = 0;
+  if (Date.now() - start < budgetMs) {
+    // v0.4.15 等拍板段超期提醒（尾部追加，不改原状态行格式）
+    overdueWaitings = countOverdueWaiting(sources.taskboardFile);
+  }
+  const line = formatStatusLine(items);
+  return overdueWaitings > 0 ? `${line}（${overdueWaitings} 条等待项超 7 天待复核）` : line;
 }
 
 const STATUS_LINE_RE = /^后台任务[：:]/m;
