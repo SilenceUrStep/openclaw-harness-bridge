@@ -1,6 +1,6 @@
 # RFC v0.5 — 收敛为官方子智能体体系之上的编排补充层
 
-> 日期：2026-12-11
+> 日期：2026-12-11（同日修订：双轨配置化 + 仅本地不发公开版）
 > 状态：计划（待分阶段实施）
 > 前置：2026-12-10 三路审计终版（reports/2026-12-10-harness-bridge-vs-official-audit.md）
 > 背景：OpenClaw 2026.12.2 起 `sessions_spawn(runtime:"acp")` + acpx 后端将外部 harness 收编为一等公民。插件不再做第二套委派引擎，转向四根支柱：路由重试降级 / 事件台账+成本 / 微信状态行 / 版本门禁+dsh 桥。
@@ -14,6 +14,33 @@
 2. 编码类委派迁移到官方 ACP 通道，插件委派面收敛为 dsh 直派 + 路由引导；
 3. 退役重复建设（约 4k 行 / 43%），插件瘦身至四根支柱；
 4. dsh 桥长期演进为 ACP 兼容壳（押后，等 dsh 版本稳定）。
+
+**双轨配置化（老李拍板，长期设计约束）**
+
+官方通道与插件通道**双轨并行，全部配置化切换，不硬编码**：
+
+```jsonc
+// 插件配置（openclaw.json plugins.entries.harness-bridge）
+{
+  "delegate": {
+    "backend": "plugin-runner"   // plugin-runner（默认，现状）| official-acp（官方 sessions_spawn）
+  },
+  "routing": {
+    "mode": "manual"            // manual（现状路由）| guided（回合注入路由规则，阶段2）
+  },
+  "observe": {
+    "officialSubagents": true    // 官方任务投影进台账/状态行/告警（阶段1）
+  }
+}
+```
+
+- 切换/回退只改配置，不动代码；`official-acp` 实测有坑随时切回 `plugin-runner`；
+- 双轨期两套通道并存，台账靠 source 字段区分，互不干扰；
+- 配置键随阶段逐步生效：阶段 1 落 `observe`，阶段 2 落 `delegate.backend` + `routing.mode`。
+
+**发布策略（老李拍板）**
+
+v0.5 全程**仅本地运行与测试，不发布 ClawHub、不推公开版本**；镜像仓代码照常提交留痕，README 标注 v0.5 为 local-only 阶段。公开发布重新评估时机待后续拍板。
 
 **非目标**
 - 不做第二套委派引擎；不拦截/改写模型的 `sessions_spawn` 调用；
@@ -85,4 +112,5 @@
 
 - 每阶段独立提交 + 测试回归 + 网关重启验证（微信断窗提前报备）；
 - 阶段 1 上线后观察一周再进阶段 3 删代码；
-- 镜像仓同步提交，ClawHub 发布随 v0.5 定稿。
+- **v0.5 仅本地：不发 ClawHub、不推公开版本**；镜像仓提交留痕，README 标注 local-only；
+- 双轨切换一律走配置键，禁止代码级硬切换；每次切换后跑冒烟（echo + 真实派单）再观察。
