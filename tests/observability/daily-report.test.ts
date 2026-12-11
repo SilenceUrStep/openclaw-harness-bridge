@@ -74,6 +74,34 @@ describe("buildDailyReport（v0.4.6 台账日报）", () => {
     expect(report).toContain("- f1｜opencode｜failed｜1.0m");
     expect(report).not.toContain("x1");
     expect(report).not.toContain("x2");
+    // 纯插件日不出现来源拆分行（不添噪）
+    expect(report).not.toContain("来源：");
+  });
+
+  // v0.5-phase1（RFC T1.5）：官方任务并入日报，双源合并 + 来源拆分行
+  it("官方子代理任务并入主统计并出现来源拆分行；纯官方日只列官方", () => {
+    const l = tmpLedger();
+    // 官方行：usage 流只透出 outputTokens，input/cache 缺省
+    l.append(rec({ id: "official:o1", harness: "official", source: "official-subagent", status: "success", createdAt: "2026-10-26T02:00:00.000Z", tokensOutput: 1200, durationMs: 90_000 }));
+    l.append(rec({ id: "official:o2", harness: "official", source: "official-subagent", status: "failed", createdAt: "2026-10-26T03:00:00.000Z", tokensOutput: 300, durationMs: 30_000 }));
+    // 插件行
+    l.append(rec({ id: "p1", harness: "opencode", source: "harness-bridge", status: "success", createdAt: "2026-10-26T04:00:00.000Z", tokensInput: 100, tokensOutput: 50, tokensCacheRead: 10, durationMs: 60_000 }));
+    const report = buildDailyReport(l.dbPath, "2026-10-26");
+    // 主统计双源合并：3 个任务，token = 1200+300+160
+    expect(report).toContain("任务：3 个｜成功 2｜失败 1｜成功率 67%");
+    expect(report).toContain("Token 消耗：1,660");
+    expect(report).toContain("来源：官方子代理 2（token 1,500）｜插件任务 1（token 160）");
+    // 失败明细带官方行（harness 列显示 official）
+    expect(report).toContain("- official:o2｜official｜failed｜30s");
+  });
+
+  it("纯官方日来源行只列官方子代理", () => {
+    const l = tmpLedger();
+    l.append(rec({ id: "official:e1", harness: "official", source: "official-subagent", status: "success", createdAt: "2026-10-26T02:00:00.000Z", tokensOutput: 800, durationMs: 45_000 }));
+    const report = buildDailyReport(l.dbPath, "2026-10-26");
+    expect(report).toContain("任务：1 个｜成功 1｜失败 0｜成功率 100%");
+    expect(report).toContain("来源：官方子代理 1（token 800）");
+    expect(report).not.toContain("插件任务");
   });
 
   it("失败明细最多 5 条；MM-DD 简写自动补当前上海年份", () => {

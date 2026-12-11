@@ -144,6 +144,33 @@ export function buildDailyReport(ledgerDbPath: string, date?: string): string {
         }
       }
     }
+    // v0.5-phase1（RFC T1.5）双源合并输出：主统计已天然合并两源（同一 task 表），
+    // 这里补一条来源拆分行（仅当日存在官方子代理/exec 任务时展示，纯插件日不添噪）。
+    // 官方行 token 目前只有 outputTokens（usage 流仅透出 output），input/cache 合计里天然缺省。
+    const srcRows = db
+      .prepare(
+        `SELECT COALESCE(source, 'harness-bridge') AS src, COUNT(*) AS n,
+           SUM(COALESCE(tokens_input, 0) + COALESCE(tokens_output, 0) + COALESCE(tokens_cache_read, 0)) AS tokens
+         FROM task WHERE ${WINDOW_COND}${SYSTEM_EXCLUDE} GROUP BY src ORDER BY n DESC`,
+      )
+      .all(since, until) as Array<{ src?: unknown; n?: unknown; tokens?: unknown }>;
+    const SRC_LABELS: Record<string, string> = {
+      "official-subagent": "官方子代理",
+      "harness-bridge": "插件任务",
+      exec: "exec 后台",
+    };
+    const srcParts = srcRows
+      .filter((r) => String(r.src) !== "harness-bridge")
+      .map((r) => `${SRC_LABELS[String(r.src)] ?? String(r.src)} ${Number(r.n ?? 0)}（token ${formatInt(Number(r.tokens ?? 0))}）`);
+    if (srcParts.length > 0) {
+      const bridge = srcRows.find((r) => String(r.src) === "harness-bridge");
+      if (bridge) {
+        srcParts.push(
+          `插件任务 ${Number(bridge.n ?? 0)}（token ${formatInt(Number(bridge.tokens ?? 0))}）`,
+        );
+      }
+      lines.push(`来源：${srcParts.join("｜")}`);
+    }
     return lines.join("\n");
   } finally {
     try {
