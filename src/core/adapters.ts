@@ -198,6 +198,8 @@ export interface BridgeConfig {
   metricsEnabled?: boolean;
   /** v0.4.1 task_event 事件流水保留天数，默认 30，0=不清理 */
   eventRetentionDays?: number;
+  /** v0.5-phase1 观测投影开关（默认开启）：官方子代理/ACP run 投影进台账/状态行/告警/日报 */
+  observe?: { officialSubagents?: boolean };
 }
 
 export function expandHome(p: string): string {

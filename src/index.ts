@@ -10,7 +10,8 @@
  * 3. 数据目录初始化——resolveDataDir + mkdirSync，默认 ~/.openclaw/harness-bridge，
  *    台账（ledger.db）/ 任务日志 / 用户 adapter / 观测归档都在这个目录下。
  * 4. 钩子接线——message_sending（v0.4 状态行）/ agent_turn_prepare（v0.4.1 回合任务注入）/
- *    before·after_tool_call（v0.4.2 派发自动登记 + v0.4.5 agent-ops 日志）。
+ *    before·after_tool_call（v0.4.2 派发自动登记 + v0.4.5 agent-ops 日志）/
+ *    subagent_spawned·progress·ended（v0.5-phase1 官方子代理观测投影，T1.2/T1.4/T1.5）。
  * 5. 常驻组件启停——HealthWatchdog / doctor-schedule / daily-report / WAL checkpoint /
  *    lost-sweep / 观测采样器 / 事件保留等 7 类定时器统一走 stopAllTimers 收口（v0.4.11 防重入）。
  *
@@ -89,6 +90,7 @@ import {
 import { probeAllAdapters, probeAvailability } from "./lifecycle/health.js";
 import { renderDoctorReport, runDoctor } from "./lifecycle/doctor.js";
 import { HealthWatchdog } from "./lifecycle/watchdog.js";
+import { createOfficialCollector, type OfficialCollector } from "./observability/official-collector.js";
 import { runOnboarding } from "./lifecycle/onboarding.js";
 import { startupVersionCheck, type HostVersionApi } from "./observability/selfcheck.js";
 
@@ -107,6 +109,8 @@ let dailyReportTimer: NodeJS.Timeout | null = null;
 let watchdog: HealthWatchdog | null = null;
 /** v0.4.2 自动登记：toolCallId → 预登记条目 key（before/after 钩子串联） */
 const autoRegMap = new Map<string, string>();
+/** v0.5-phase1 官方子代理采集器（register 时重建，gateway_stop 无需清理——纯 hook 无定时器） */
+let officialCollector: OfficialCollector | null = null;
 
 /**
  * v0.4.11 统一定时器收口：停 watchdog + 全部周期 timer（每类均有 null 守卫，幂等可重复调用）。
@@ -448,6 +452,37 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
           return; // fail-open：日志失败绝不阻断工具调用
         }
       });
+    }
+
+    // v0.5-phase1（RFC T1.2/T1.4/T1.5）官方子代理观测投影：typed hooks → 台账/告警/用量。
+    // 事件形状见 official-collector.ts 宽松接口（对宿主 SDK 双版本结构兼容），全链路 fail-open。
+    if (cfg.observe?.officialSubagents !== false) {
+      activeHooks.push("subagent_spawned", "subagent_progress", "subagent_ended", "agent_event_usage");
+      try {
+        officialCollector = createOfficialCollector({
+          ledger: () => openLedger(cfg),
+          notifyCommand: cfg.notifyCommand,
+        });
+        api.on("subagent_spawned", async (event, ctx) => {
+          officialCollector?.onSpawned(event, ctx?.requesterSessionKey);
+        });
+        api.on("subagent_progress", async (event) => {
+          officialCollector?.onProgress(event);
+        });
+        api.on("subagent_ended", async (event) => {
+          officialCollector?.onEnded(event);
+        });
+        // per-run 用量（RFC T1.5）：usage 流只在支持的宿主存在，optional-chaining 兜底
+        api.agent?.events?.registerAgentEventSubscription?.({
+          id: "harness-bridge-official-usage",
+          streams: ["usage"],
+          handle: (event) => {
+            officialCollector?.onUsageEvent(event);
+          },
+        });
+      } catch (err) {
+        try { console.error(`[harness-bridge] official collector registration failed: ${(err as Error).message}`); } catch { /* ignore */ }
+      }
     }
 
     // v0.4.3 宿主版本感知 + 升级自检（异步，不阻塞注册）

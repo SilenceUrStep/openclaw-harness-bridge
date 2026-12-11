@@ -210,6 +210,16 @@ const configSchema = Type.Object({
       ),
     }),
   ),
+  observe: Type.Optional(
+    Type.Object({
+      officialSubagents: Type.Optional(
+        Type.Boolean({
+          description:
+            "v0.5-phase1 官方子代理观测投影开关（默认 true）：经官方 typed hooks（subagent_spawned/progress/ended）把官方子代理与 ACP run 投影进台账/状态行/失败告警/成本日报；false 关闭采集",
+        }),
+      ),
+    }),
+  ),
   wakeAgent: Type.Optional(
     Type.Object({
       enabled: Type.Optional(
