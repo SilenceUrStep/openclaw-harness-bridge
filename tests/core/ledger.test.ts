@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { Ledger, summarizeCost, truncate2kb, type TaskRecord, type TaskStatus } from "../../src/core/ledger.js";
+import { Ledger, summarizeCost, truncate2kb, openDriverSync, type TaskRecord, type TaskStatus } from "../../src/core/ledger.js";
 
 const dirs: string[] = [];
 
@@ -324,5 +324,56 @@ describe("v0.4.4 timeout 字段 + WAL checkpoint", () => {
     expect(l.getById("t9w")?.cwd).toBe("/tmp/global");
     l.close();
     rmSync(path.dirname(l.dbPath), { recursive: true, force: true });
+  });
+
+  // v0.5-phase1（RFC T1.1）：source 来源字段
+  it("source 字段落库与读取：official-subagent 显式写，未写时读侧默认 harness-bridge", () => {
+    const l = tmpLedger();
+    l.append(rec({ id: "s1", harness: "official", source: "official-subagent", status: "running" }));
+    expect(l.getById("s1")?.source).toBe("official-subagent");
+    // 未显式写 source 的记录（老调用路径）→ INSERT 省列 → DB DEFAULT 兜底
+    l.append(rec({ id: "s2", harness: "opencode", status: "running" }));
+    expect(l.getById("s2")?.source).toBe("harness-bridge");
+    l.close();
+    rmSync(path.dirname(l.dbPath), { recursive: true, force: true });
+  });
+
+  it("latest 支持 source 过滤", () => {
+    const l = tmpLedger();
+    l.append(rec({ id: "f1", harness: "official", source: "official-subagent", status: "success", startedAt: "2026-12-01T00:00:00Z" }));
+    l.append(rec({ id: "f2", harness: "opencode", source: "harness-bridge", status: "success", startedAt: "2026-12-02T00:00:00Z" }));
+    expect(l.latest({ source: "official-subagent" }).map((r) => r.id)).toEqual(["f1"]);
+    expect(l.latest({ source: "harness-bridge" }).map((r) => r.id)).toEqual(["f2"]);
+    l.close();
+    rmSync(path.dirname(l.dbPath), { recursive: true, force: true });
+  });
+
+  it("存量库迁移：无 source 列的旧 task 表自动补列并回填 harness-bridge", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "hb-ledger-legacy-"));
+    dirs.push(dir);
+    const dbPath = path.join(dir, "ledger.db");
+    // 模拟 v0.4 旧库：task 表无 source 列，已有一条存量任务
+    {
+      const driver = openDriverSync(dbPath);
+      driver.exec(`CREATE TABLE task (
+        id TEXT PRIMARY KEY,
+        harness TEXT NOT NULL,
+        transport TEXT NOT NULL DEFAULT 'cli',
+        status TEXT NOT NULL,
+        time_created TEXT
+      )`);
+      driver.prepare("INSERT INTO task (id, harness, status, time_created) VALUES ('old1', 'opencode', 'success', '2026-11-01T00:00:00Z')").run();
+      driver.close();
+    }
+    const l = new Ledger(dbPath);
+    const got = l.getById("old1");
+    expect(got).toBeDefined();
+    expect(got?.source).toBe("harness-bridge"); // ALTER ADD COLUMN DEFAULT 回填存量行
+    expect(got?.status).toBe("success");
+    // 迁移后新写入不受影响
+    l.append(rec({ id: "new1", harness: "official", source: "official-subagent", status: "running" }));
+    expect(l.getById("new1")?.source).toBe("official-subagent");
+    l.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

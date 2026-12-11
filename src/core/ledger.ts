@@ -19,6 +19,14 @@ export type TimeoutSource = "explicit" | "taskType_default" | "global_default";
 /** v0.4.4 实际生效工作区的来源：显式传参 / globalWorkspace 兜底 / serve 进程默认 */
 export type WorkspaceSource = "explicit" | "globalWorkspace" | "serve_default";
 
+/**
+ * v0.5-phase1（RFC T1.1）任务来源枚举：双轨并行期用 source 区分台账记录归属。
+ * - official-subagent：官方子代理/ACP run（subagent_spawned/ended 钩子采集）
+ * - harness-bridge：插件自有 runner（cli/http/stdio-rpc）
+ * - exec：exec 后台任务投影（预留，阶段 2 落地）
+ */
+export type TaskSource = "official-subagent" | "harness-bridge" | "exec";
+
 export interface TaskRecord {
   id: string;
   harness: string;
@@ -72,6 +80,8 @@ export interface TaskRecord {
   worktreePath?: string;
   /** v0.4.8 worktree 隔离：本次任务的专属分支 hb-wt/<taskId> */
   worktreeBranch?: string;
+  /** v0.5-phase1（RFC T1.1）任务来源：official-subagent / harness-bridge / exec（缺省读为 harness-bridge） */
+  source?: TaskSource;
 }
 
 export type LedgerEventType =
@@ -231,6 +241,7 @@ function migrateColumns(driver: SqlDriver): void {
     cwd: "TEXT",
     worktree_path: "TEXT",
     worktree_branch: "TEXT",
+    source: "TEXT",
     pid: "INTEGER",
     log_file: "TEXT",
     output_tail: "TEXT",
@@ -291,6 +302,7 @@ CREATE TABLE IF NOT EXISTS task (
   cwd TEXT,
   worktree_path TEXT,
   worktree_branch TEXT,
+  source TEXT NOT NULL DEFAULT 'harness-bridge',
   pid INTEGER,
   log_file TEXT,
   output_tail TEXT,
@@ -344,6 +356,7 @@ const TASK_COLUMNS = [
   "cwd",
   "worktree_path",
   "worktree_branch",
+  "source",
   "pid",
   "log_file",
   "output_tail",
@@ -389,6 +402,8 @@ function rowToRecord(r: TaskRow): TaskRecord {
   if (r.cwd != null) rec.cwd = r.cwd as string;
   if (r.worktree_path != null) rec.worktreePath = r.worktree_path as string;
   if (r.worktree_branch != null) rec.worktreeBranch = r.worktree_branch as string;
+  // v0.5-phase1：存量行迁移回填 harness-bridge（ALTER DEFAULT 已覆盖），读侧再兜底一次
+  rec.source = (r.source as TaskSource) ?? "harness-bridge";
   if (r.pid != null) rec.pid = r.pid as number;
   if (r.log_file != null) rec.logFile = r.log_file as string;
   if (r.output_tail != null) rec.outputTail = r.output_tail as string;
@@ -430,6 +445,7 @@ function recordToRow(rec: TaskRecord): TaskRow {
   if (rec.cwd !== undefined) row.cwd = rec.cwd ?? null;
   if (rec.worktreePath !== undefined) row.worktree_path = rec.worktreePath ?? null;
   if (rec.worktreeBranch !== undefined) row.worktree_branch = rec.worktreeBranch ?? null;
+  if (rec.source !== undefined) row.source = rec.source; // 未定义时省列，由 DB DEFAULT 'harness-bridge' 兜底
   if (rec.pid !== undefined) row.pid = rec.pid ?? null;
   if (rec.logFile !== undefined) row.log_file = rec.logFile ?? null;
   if (rec.outputTail !== undefined) row.output_tail = rec.outputTail ?? null;
@@ -446,6 +462,8 @@ export interface LedgerFilter {
   taskId?: string;
   harness?: string;
   status?: string;
+  /** v0.5-phase1（RFC T1.1）来源过滤：official-subagent / harness-bridge / exec */
+  source?: string;
   /** RFC 5.2 时间窗过滤（ISO 时间，含边界） */
   since?: string;
   until?: string;
@@ -555,6 +573,10 @@ export class Ledger {
     if (filter?.status) {
       conds.push("status = ?");
       params.push(normalizeStatus(filter.status));
+    }
+    if (filter?.source) {
+      conds.push("source = ?");
+      params.push(filter.source);
     }
     if (filter?.since) {
       conds.push(`COALESCE(time_created, time_started) >= ?`);

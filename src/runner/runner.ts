@@ -148,6 +148,7 @@ export function buildBaseTaskRecord(input: {
   return {
     id: input.id,
     harness: input.adapterId,
+    source: "harness-bridge",
     transport: input.transport,
     prompt: truncatePrompt(input.prompt),
     cwd: input.cwd,
@@ -488,6 +489,7 @@ export function runTask(opts: RunOptions): TaskRecord {
   const base: TaskRecord = {
     id,
     harness: opts.adapter.id,
+    source: "harness-bridge",
     prompt: truncatePrompt(opts.prompt),
     cwd: opts.cwd,
     status: "running",
