@@ -124,6 +124,38 @@ describe("hb_notify.sh 渲染（v0.4.7 可行动性改造）", () => {
     expect(timeout).toContain("已自动拒绝");
   });
 
+  it("official_task_failed 分支（v0.5-phase1）：official 标记 + outcome/sessionKey/label/错误，不落 task_failed", () => {
+    const msg = render({
+      HB_ALERT: "official_task_failed",
+      HB_TASK_ID: "official:run-9",
+      HB_SESSION_KEY: "subagent:main:abc",
+      HB_OUTCOME: "timeout",
+      HB_LABEL: "侦察任务",
+      HB_ERROR: "run exceeded 10m budget",
+      HB_TIME: "2026-12-12T01:02:03.000Z",
+    });
+    expect(msg).toContain("[harness告警·official]");
+    expect(msg).toContain("官方子代理任务失败");
+    expect(msg).toContain("任务: official:run-9");
+    expect(msg).toContain("会话: subagent:main:abc");
+    expect(msg).toContain("结果: timeout");
+    expect(msg).toContain("标题: 侦察任务");
+    expect(msg).toContain("错误: run exceeded 10m budget");
+    expect(msg).toContain("详情: harness_status taskId=official:run-9");
+    expect(msg).not.toContain("unknown harness");
+    // 无 label 时不出标题行
+    const noLabel = render({
+      HB_ALERT: "official_task_failed",
+      HB_TASK_ID: "official:run-x",
+      HB_SESSION_KEY: "acp:main:xyz",
+      HB_OUTCOME: "killed",
+      HB_ERROR: "",
+      HB_TIME: "2026-12-12T01:02:03.000Z",
+    });
+    expect(noLabel).not.toContain("标题:");
+    expect(noLabel).toContain("错误: (no error text)");
+  });
+
   it("doctor_report 分支（v0.4.8）：[harness体检] 标题渲染 HB_DETAIL 异常摘要，不落 task_failed", () => {
     const msg = render({
       HB_ALERT: "doctor_report",

@@ -18,6 +18,7 @@
 #   permission_ask:        HB_TASK_ID / HB_SESSION_ID / HB_REQUEST_ID / HB_PERMISSION_DETAIL / HB_TIME (v0.4.12)
 #   permission_timeout:    HB_TASK_ID / HB_SESSION_ID / HB_REQUEST_ID / HB_PERMISSION_DETAIL / HB_TIME (v0.4.12)
 #   onboarding:            HB_NOTIFY (quick start text) / HB_TIME (v0.4.13 first-run onboarding)
+#   official_task_failed:  HB_TASK_ID / HB_SESSION_KEY / HB_OUTCOME / HB_ERROR / HB_TIME (v0.5-phase1 official subagent)
 # v0.4.7: every alert carries a source marker ([harness告警·type]); bare `?` fallbacks replaced
 # with explicit placeholders; task_failed always renders fail reason + absolute log path +
 # follow-up hint; suppressed alerts list the suppressed task ids, not just a count.
@@ -71,6 +72,18 @@ ${HB_PERMISSION_DETAIL:-(no detail)}
 请求: ${HB_REQUEST_ID:-(no request id)}
 ${HB_PERMISSION_DETAIL:-(no detail)}
 时间: ${HB_TIME:-(unknown time)}"
+    ;;
+  official_task_failed)
+    MSG="[harness告警·official] 官方子代理任务失败
+任务: ${HB_TASK_ID:-(no task id)}
+会话: ${HB_SESSION_KEY:-(no session key)}
+结果: ${HB_OUTCOME:-(unknown outcome)}"
+    [ -n "${HB_LABEL:-}" ] && MSG="$MSG
+标题: ${HB_LABEL}"
+    MSG="$MSG
+错误: ${HB_ERROR:-(no error text)}
+时间: ${HB_TIME:-(unknown time)}
+详情: harness_status taskId=${HB_TASK_ID:-(no task id)}"
     ;;
   onboarding)
     MSG="[harness指引·onboarding] 首次加载体检

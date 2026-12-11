@@ -129,6 +129,8 @@ interface PendingRunMeta {
   runId: string;
   sessionKey: string;
   startedMs: number;
+  /** spawn 时登记的 label（告警文案用） */
+  label?: string;
 }
 
 /** 内存态上限（待结算 run 元数据） */
@@ -194,7 +196,7 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
       return;
     }
     if (!existing) {
-      boundedInsert(pendingRuns, sessionKey, { taskId, runId, sessionKey, startedMs }, MAX_PENDING);
+      boundedInsert(pendingRuns, sessionKey, { taskId, runId, sessionKey, startedMs, label: event.label?.trim() }, MAX_PENDING);
     }
     writeEvent(taskId, "official_spawned", {
       runId,
@@ -279,12 +281,12 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
             HB_TASK_ID: taskId,
             HB_SESSION_KEY: sessionKey ?? "",
             HB_OUTCOME: outcome,
+            HB_LABEL: meta?.label,
             HB_ERROR: (event.error ?? "").length > 800 ? `${(event.error ?? "").slice(0, 800)}…` : (event.error ?? ""),
             HB_TIME: endedIso,
           },
         });
-      }
-    }
+      }    }
     // 清理内存态
     if (sessionKey) pendingRuns.delete(sessionKey);
     if (runId) usageByRun.delete(runId);

@@ -143,8 +143,18 @@ describe("official-collector hook 采集", () => {
     expect(alerts[0]?.opts?.alert).toBe("official_task_failed");
     expect(alerts[0]?.opts?.env?.HB_OUTCOME).toBe("error");
     expect(alerts[0]?.opts?.env?.HB_SESSION_KEY).toBe("subagent:main:c3");
+    expect(alerts[0]?.opts?.env?.HB_LABEL).toBeUndefined(); // 无 label 不注入
     // 结算后 pending 清理
     expect(c.pendingCount()).toBe(0);
+  });
+
+  it("带 label 的 spawn：失败告警注入 HB_LABEL", () => {
+    const c = buildCollector();
+    c.onSpawned({ runId: "rl", childSessionKey: "subagent:main:cl", label: "编码子任务" });
+    c.onEnded({ targetSessionKey: "subagent:main:cl", runId: "rl", outcome: "timeout" });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.opts?.env?.HB_LABEL).toBe("编码子任务");
+    expect(alerts[0]?.opts?.env?.HB_OUTCOME).toBe("timeout");
   });
 
   it("progress.ended unknown → 不定态只记事件，等 subagent_ended 结算", () => {
@@ -189,8 +199,7 @@ describe("official-collector hook 采集", () => {
     expect(ledger.getById("official:r7")?.tokensOutput).toBeUndefined();
   });
 
-  it("killed/timeout 均 trigger 告警；ok/reset 不告警", () => {
-    const c = buildCollector();
+  it("killed/timeout 均 trigger 告警；ok/reset 不告警", () => {    const c = buildCollector();
     c.onSpawned({ runId: "k1", childSessionKey: "subagent:main:k1" });
     c.onEnded({ targetSessionKey: "subagent:main:k1", runId: "k1", outcome: "killed" });
     c.onSpawned({ runId: "k2", childSessionKey: "subagent:main:k2" });
