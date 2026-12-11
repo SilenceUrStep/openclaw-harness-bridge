@@ -1,7 +1,7 @@
-# RFC v0.5 — 收敛为官方子智能体体系之上的编排补充层
+# RFC v0.5 — 收敛为官方子智能体体系之上的编排补充层（激进版）
 
-> 日期：2026-12-11（同日修订：双轨配置化 + 仅本地不发公开版）
-> 状态：计划（待分阶段实施）
+> 日期：2026-12-11（同日两次修订：双轨配置化+仅本地 → 老李拍板目标与节奏激进化）
+> 状态：计划（周末冲刺，2天内完成阶段 0–3）
 > 前置：2026-12-10 三路审计终版（reports/2026-12-10-harness-bridge-vs-official-audit.md）
 > 背景：OpenClaw 2026.12.2 起 `sessions_spawn(runtime:"acp")` + acpx 后端将外部 harness 收编为一等公民。插件不再做第二套委派引擎，转向四根支柱：路由重试降级 / 事件台账+成本 / 微信状态行 / 版本门禁+dsh 桥。
 
@@ -9,11 +9,14 @@
 
 ## 0. 目标与非目标
 
-**目标**
-1. 官方子代理任务纳入插件观测面（台账/状态行/告警/成本日报）——消灭盲区；
-2. 编码类委派迁移到官方 ACP 通道，插件委派面收敛为 dsh 直派 + 路由引导；
-3. 退役重复建设（约 4k 行 / 43%），插件瘦身至四根支柱；
-4. dsh 桥长期演进为 ACP 兼容壳（押后，等 dsh 版本稳定）。
+**激进目标（老李拍板 2026-12-11 晚）**
+1. 官方通道**默认化**：编码委派默认走 `sessions_spawn(runtime:"acp")`，插件 runner 降为配置可切的回退（不再是默认）；
+2. 一次性退役：不做 deprecated 过渡期，阶段 0–3 压缩为**周末冲刺**，验证通过当天删码，插件从 ~9.7k 行砍到 **≤3k 行**；
+3. **dsh ACP 壳提前纳入 v0.5**：不等 dsh 脱离 pre-stable——仅本地测试不怕破坏性变更，dsh 升级跟着改壳；
+4. 重试/降级路由让位官方：本地场景失败靠微信告警+人工重试可接受，该模块随阶段 3 退役（修 pid 缺陷的 P1 随之取消）；
+5. 终态两根半支柱：**观测投影（台账+状态行+告警+成本）+ dsh 桥（含版本门禁）**，路由引导并入观测投影的回合注入。
+
+**回滚保险**：阶段 3 删码前打 tag `v0.4-final`；双轨配置键保留（`delegate.backend` 可切回 plugin-runner），但 plugin-runner 代码本体退役后该键仅对 dsh 生效。
 
 **双轨配置化（老李拍板，长期设计约束）**
 
@@ -48,65 +51,67 @@ v0.5 全程**仅本地运行与测试，不发布 ClawHub、不推公开版本**
 
 ---
 
-## 阶段 0：acpx 启用与对位实测（约 0.5h，P0 前置）
+## 冲刺节奏（2 天完成阶段 0–3）
+
+**今晚（阶段 0，约 0.5h）**
 
 | # | 任务 | 说明 |
 |---|------|------|
-| T0.1 | 启用 acpx 后端 | `openclaw config set plugins.entries.acpx.enabled true`（热生效，已装未启用） |
-| T0.2 | ACP 派 opencode 实测 | `sessions_spawn(runtime:"acp", agentId:"opencode")`，验证三差异点：成本/token 提取口径、resume 语义、静默核查（退出码 vs 事件流） |
-| T0.3 | 观测面侦察 | 实测 `agent_end` hook 是否覆盖官方子代理 turn；不覆盖则评估降级路径（sessions_list 快照 diff / gateway 事件订阅） |
-| T0.4 | 对位实测报告 | 与插件 http runner 同任务对跑，产出数据决定阶段 3 退役节奏 |
+| T0.1 | 启用 acpx 后端 | `openclaw config set plugins.entries.acpx.enabled true`（热生效） |
+| T0.2 | ACP 派 opencode 实测 | 三差异点：成本/token 提取口径、resume 语义、静默核查 |
+| T0.3 | 观测面侦察 | 实测 `agent_end` hook 是否覆盖官方子代理 turn（官方无子代理专用 hook，此为阶段 1 实现路径闸门） |
+| T0.4 | 对位实测报告 | 与插件 http runner 同任务对跑，数据留档 |
 
-**关键事实（2026-12-11 文档侦察）**：官方插件 hooks 清单为 agent_end / agent_turn_prepare / before_agent_run / before_channel_ingress / before_model_request / before_model_resolve / before_prompt_build / deliver / gateway_stop / llm_input / llm_output / message_sending / reply_payload_sending / restart——**无子代理生命周期专用 hook**。T0.3 是阶段 1 可行性的关键闸门。
-
-## 阶段 1：观测投影层（P0，约 1–1.5 天）
+**明天上午（阶段 1，观测投影）**
 
 | # | 任务 | 说明 |
 |---|------|------|
-| T1.1 | 台账并轨 | task 表加 `source` 字段（official-subagent / harness-bridge / exec），SQLite 迁移，历史数据回填 harness-bridge |
-| T1.2 | 官方任务采集 | 按 T0.3 结论实现：首选 agent_end hook 识别子代理会话写台账；降级方案为低频快照 diff |
-| T1.3 | 状态行扩展 | 微信状态行数据源纳入官方任务（进行中/失败均显示），双源去重 |
-| T1.4 | 失败告警并轨 | 官方子代理失败同样触发 1 分钟内微信告警 |
-| T1.5 | 成本日报并轨 | 官方 per-run stats 采集入台账，日报双源合并 |
+| T1.1 | 台账并轨 | task 表加 `source` 字段（official-subagent / harness-bridge / exec），SQLite 迁移 |
+| T1.2 | 官方任务采集 | 按 T0.3 结论实现（首选 agent_end 识别子代理会话；降级快照 diff） |
+| T1.3 | 状态行扩展 | 微信状态行纳入官方任务，双源去重 |
+| T1.4 | 失败告警并轨 | 官方子代理失败同样 1 分钟内微信告警 |
+| T1.5 | 成本日报并轨 | 官方 per-run stats 采集，日报双源合并 |
 
 **验收**：微信状态行同时显示官方与插件任务；成本日报覆盖两套体系；官方任务失败有微信告警。
 
-## 阶段 2：路由引导 + harness_run 薄壳化（约 1 天）
+**明天下午（阶段 2，路由默认化 + 薄壳化）**
 
 | # | 任务 | 说明 |
 |---|------|------|
-| T2.1 | 路由规则注入 | agent_turn_prepare 注入路由策略：编码→`sessions_spawn(runtime:"acp")` opencode；检索/分析杂活→harness_run dsh；纯推理→官方 native |
-| T2.2 | harness_run 薄壳化 | opencode 路径改为参数整形+指令翻译（内部转发官方 runtime 或引导模型直调）；dsh 维持 stdio-rpc 直派 |
-| T2.3 | 修 pid 防御缺陷 | 已知 P1：pid 防御把 http/dsh 重试永久禁用；修后重试/降级路由恢复可用，修不好则删 |
+| T2.1 | 路由 guided 默认化 | agent_turn_prepare 注入路由规则：编码→官方 ACP（**默认**）；杂活→dsh；纯推理→native；`routing.mode` 配置可切回 manual |
+| T2.2 | harness_run 薄壳化 | opencode 路径改参数整形+指令翻译；dsh 维持 stdio-rpc 直派 |
+| T2.3 | `delegate.backend` 落地 | official-acp 为编码默认值，plugin-runner 为配置回退 |
 
-## 阶段 3：减面退役（约 0.5 天，省约 4k 行 / 43%）
+**明天晚（阶段 3，一次性退役）**
 
-| # | 任务 | 前置 |
+| # | 任务 | 说明 |
 |---|------|------|
-| T3.1 | http runner 退役（~1206 行） | T0.2 对位验证通过 |
-| T3.2 | 旧定时器退役：wake-agent / watchdog / metrics 采样 / selfcheck / diagnose | T1.2 投影稳定运行一周 |
-| T3.3 | worktree 模块 deprecated | 文档指路官方 worktreeName 参数（ACP 场景留开关） |
-| T3.4 | harness_permission 评估退役 | ACP `/acp permissions` 实测替代后 |
-| T3.5 | README 补「何时不需要本插件」 | 单 opencode 委派直接官方 spawn |
+| T3.0 | 打 tag `v0.4-final` | 删码前回滚点 |
+| T3.1 | http runner 退役（~1206 行） | T0.2 对位验证通过即删，不留 deprecated |
+| T3.2 | 旧定时器全退役：wake-agent / watchdog / metrics 采样 / selfcheck / diagnose | 当天删 |
+| T3.3 | worktree 模块删除 | 文档指路官方 worktreeName 参数 |
+| T3.4 | harness_permission + 重试/降级路由模块删除 | 官方 ACP permissions 替代；失败靠微信告警人工重试 |
+| T3.5 | README 更新 | 「何时不需要本插件」+ v0.5 local-only 标注 |
 
-## 阶段 4：dsh ACP 壳（押后）
+**阶段 4（dsh ACP 壳，纳入本冲刺，阶段 3 后开工）**
 
 - ACP↔dsh JSON-RPC 翻译壳，dsh 进官方 harness 表后 `sessions_spawn` 直派 dsh；
-- 插件 dsh adapter 退役，版本门禁逻辑保留在壳内；
-- **触发条件**：dsh 发布稳定版（脱离 pre-stable 破坏性变更期）。
+- 仅本地测试，dsh 破坏性变更跟着改壳；完成后插件 dsh adapter 退役，版本门禁保留在壳内；
+- 终态插件 ≤3k 行：观测投影 + dsh 桥（含版本门禁）+ 微信状态行。
 
 ## 退出条件（逐支柱退役，写进后续 RFC）
 
 官方同时具备：(a) 可查询任务事件 API；(b) 执行层重试/降级钩子；(c) adapter 级版本门禁；(d) dsh 官方 adapter——插件逐根支柱退役，只留微信告警脚本。
 
-## 风险与对策
+## 风险与对策（激进节奏下的对冲）
 
 | 风险 | 对策 |
 |------|------|
-| acpx 官方后端新，可能有坑 | 阶段 0 先实测，不切默认路由；坑多则放缓阶段 2 |
-| agent_end 不覆盖子代理 turn | 降级快照 diff；官方后续补事件 API 时迁移 |
-| 官方接口面迭代快 | 每次网关版本升级后回审 hook 面与 spawn 参数（升级=接口契约断裂事件） |
-| 双轨期任务重复登记 | source 字段 + 幂等键（sessionKey）去重 |
+| acpx 官方后端新，可能有坑 | 阶段 0 先实测；坑大则 `delegate.backend` 切回 plugin-runner（配置回退，代码已删则从 v0.4-final tag 恢复） |
+| agent_end 不覆盖子代理 turn | 降级快照 diff 当天实现，不阻塞冲刺 |
+| 删码过猛误伤 | v0.4-final tag 回滚点 + 每删一个模块跑全量测试 + echo/真实派单冒烟 |
+| dsh 壳被 pre-stable 变更打破 | 仅本地使用可接受；壳内版本门禁拦截越界版本，升级跟改 |
+| 双轨期任务重复登记 | source 字段 + sessionKey 幂等去重 |
 
 ## 实施纪律
 
