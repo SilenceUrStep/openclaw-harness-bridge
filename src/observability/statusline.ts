@@ -44,7 +44,7 @@ function snippet(s: string, n: number): string {
 
 const MAX_ITEMS = 5;
 
-/** harness 台账 running 任务（pid 存活校验，死进程剔除） */
+/** harness 台账 running 任务（pid 存活校验，死进程剔除；v0.5-phase1 官方任务纳入 + 同 sessionKey 去重） */
 export function ledgerRunningItems(sources: StatusLineSources): RunningItem[] {
   if (!sources.ledgerDbPath) return [];
   try {
@@ -53,15 +53,27 @@ export function ledgerRunningItems(sources: StatusLineSources): RunningItem[] {
       sources.ledgerLegacyFile ? { legacyFile: sources.ledgerLegacyFile } : undefined,
     );
     const recs = ledger.latest({ status: "running" }, 50);
-    return recs
+    // v0.5-phase1 双源去重：同一 sessionKey（sessionId）只显示一条（官方 session 模式多 run 共享
+    // 同一 child sessionKey；插件 retry/fork 复用同子会话同理），保留最新一条（latest 已按时间倒序）
+    const seenSessionKeys = new Set<string>();
+    const items: RunningItem[] = [];
+    for (const r of recs) {
       // __system__ 为 watchdog/doctor/selfcheck/checkpoint 等常驻事件流的合成父行，
       // 非真实后台任务，状态行/回合注入不展示（v0.4.14 修正：此前 4 条系统流常驻假任务）
-      .filter((r) => r.harness !== "__system__")
-      .filter((r) => (r.pid ? processAlive(r.pid) : true))
-      .map((r) => ({
-        name: `${r.harness}·${snippet(r.title || r.prompt || r.id, 20)}`,
+      if (r.harness === "__system__") continue;
+      if (r.pid && !processAlive(r.pid)) continue;
+      const dedupeKey = r.sessionId ?? r.id;
+      if (seenSessionKeys.has(dedupeKey)) continue;
+      seenSessionKeys.add(dedupeKey);
+      items.push({
+        name:
+          r.source === "official-subagent"
+            ? `官方·${snippet(r.title || r.id, 20)}`
+            : `${r.harness}·${snippet(r.title || r.prompt || r.id, 20)}`,
         detail: formatElapsed(r.startedAt),
-      }));
+      });
+    }
+    return items;
   } catch {
     return [];
   }

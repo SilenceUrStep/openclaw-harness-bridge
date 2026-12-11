@@ -72,6 +72,70 @@ describe("ledgerRunningItems", () => {
     expect(names.some((n) => n.includes("死任务"))).toBe(false);
     rmSync(dir, { recursive: true, force: true });
   });
+
+  // v0.5-phase1（RFC T1.3）：官方任务纳入 + 同 sessionKey 双源去重
+  it("官方任务显示为 官方·title；同 sessionId 只保留最新一条", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "hb-sl-"));
+    const dbPath = path.join(dir, "ledger.db");
+    const ledger = openLedgerAt(dbPath);
+    ledger.append({
+      id: "official:r1",
+      harness: "official",
+      source: "official-subagent",
+      status: "running",
+      sessionId: "subagent:main:abc",
+      title: "侦察任务",
+      startedAt: "2026-12-12T00:00:00Z",
+    });
+    // 同 sessionKey 的第二条官方 run（session 模式多 run）：应被去重，只留最新
+    ledger.append({
+      id: "official:r0",
+      harness: "official",
+      source: "official-subagent",
+      status: "running",
+      sessionId: "subagent:main:abc",
+      title: "旧run",
+      startedAt: "2026-12-11T23:00:00Z",
+    });
+    // 插件任务与官方任务并存
+    ledger.append({
+      id: "hb_t1",
+      harness: "opencode",
+      source: "harness-bridge",
+      prompt: "编码任务",
+      status: "running",
+      startedAt: "2026-12-12T00:05:00Z",
+    });
+    // 同 sessionId 的插件重复行（retry 复用子会话场景）：去重
+    ledger.append({
+      id: "hb_t0",
+      harness: "opencode",
+      source: "harness-bridge",
+      prompt: "旧重试行",
+      status: "running",
+      sessionId: "sess-shared",
+      startedAt: "2026-12-11T22:00:00Z",
+    });
+    ledger.append({
+      id: "hb_t0b",
+      harness: "opencode",
+      source: "harness-bridge",
+      prompt: "新重试行",
+      status: "running",
+      sessionId: "sess-shared",
+      startedAt: "2026-12-12T00:06:00Z",
+    });
+    const items = ledgerRunningItems({ ledgerDbPath: dbPath });
+    const names = items.map((i) => i.name);
+    expect(names).toHaveLength(3);
+    expect(names).toContain("官方·侦察任务");
+    expect(names).toContain("opencode·编码任务");
+    expect(names).toContain("opencode·新重试行");
+    expect(names.some((n) => n.includes("旧run"))).toBe(false);
+    expect(names.some((n) => n.includes("旧重试行"))).toBe(false);
+    ledger.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
 });
 
 describe("taskboardRunningItems", () => {
