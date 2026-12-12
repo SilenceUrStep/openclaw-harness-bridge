@@ -70,7 +70,6 @@ import { logAgentOps, shouldLogAgentOps } from "./observability/agent-ops-log.js
 import { registerDailyReport } from "./observability/daily-report.js";
 import { registerDoctorSchedule } from "./lifecycle/doctor-schedule.js";
 import { registerLostSweeper } from "./lifecycle/lost-sweep.js";
-import { createWorktree, planWorktree, type WorktreeDecision } from "./runner/worktree.js";
 import { resolvePolicy, resolveRoute } from "./runner/routing.js";
 import {
   orchestrate,

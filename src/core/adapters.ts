@@ -131,12 +131,6 @@ export interface DailyReportConfig {
   hour?: number;
 }
 
-/** v0.4.8 worktree 隔离配置段 */
-export interface WorktreeConfig {
-  /** 默认关闭：开启后 harness_run 传 worktree=true 才会建立独立 git worktree */
-  enabled?: boolean;
-}
-
 /** v0.4.8 doctor 定时体检配置段 */
 export interface DoctorScheduleConfig {
   /** 默认开启（false 关闭定时体检） */
@@ -188,8 +182,6 @@ export interface BridgeConfig {
   agentOpsLogKeep?: number;
   /** v0.4.6 台账日报推送（默认开启，每天 21 点 Asia/Shanghai 经 notifyCommand 推送） */
   dailyReport?: DailyReportConfig;
-  /** v0.4.8 worktree 隔离（默认关闭；开启后 harness_run worktree=true 才生效） */
-  worktree?: WorktreeConfig;
   /** v0.4.8 doctor 定时体检（默认开启，每天 8 点 Asia/Shanghai，异常项经 notifyCommand 推送） */
   doctorSchedule?: DoctorScheduleConfig;
   /** v0.4.8 宿主版本覆盖：设置后 doctor 直接采用该版本号，跳过特性检测（旧宿主无版本 API 时用） */

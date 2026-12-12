@@ -16,7 +16,6 @@ import {
   isThinShellTarget,
   resolveDelegateBackend,
 } from "../runner/thin-shell.js";
-import { WorktreeDecision, planWorktree, createWorktree } from "../runner/worktree.js";
 import { DispatchMeta, DispatchResult } from "../runner/resilience.js";
 import path from "node:path";
 import { mkdirSync } from "node:fs";
@@ -95,7 +94,7 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
             worktree: Type.Optional(
               Type.Boolean({
                 description:
-                  "v0.4.8 在独立 git worktree 中执行（默认 false）：需配置 worktree.enabled=true；在 <dataDir>/worktrees/<taskId> 建基于 HEAD 的 worktree（分支 hb-wt/<taskId>），任务结束后保留供人工审查合并；非 git 仓库/未开开关时降级为普通执行并记台账事件",
+                  "v0.5-phase3 插件 worktree 隔离已退役，此参数被忽略：官方 ACP 路径（默认）返回体 notes 注记并指路官方 worktreeName 参数；plugin-runner 回退路径同样忽略",
               }),
             ),
           }),
@@ -159,26 +158,9 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
               });
             }
 
-            // v0.4.8 worktree 隔离：请求 worktree 且开关开启 → 建独立 worktree 接管 cwd（后续重试/降级同样在 worktree 内执行）；
-            // 未开开关 / 无 cwd / 非 git 仓库 / 创建失败 → 降级为普通执行（原因记台账 worktree 事件）
-            let worktreePlan: WorktreeDecision = { action: "skip" };
-            if (params.worktree === true) {
-              worktreePlan = planWorktree({
-                requested: true,
-                enabled: cfg.worktree?.enabled === true,
-                cwd: ws.cwd,
-                dataDir,
-              });
-              if (worktreePlan.action === "create") {
-                const created = createWorktree({ baseCwd: ws.cwd as string, dataDir, taskId: worktreePlan.taskId });
-                if (created.ok && created.path && created.branch) {
-                  ws = { ...ws, cwd: created.path };
-                  worktreePlan = { action: "create", taskId: worktreePlan.taskId, path: created.path, branch: created.branch };
-                } else {
-                  worktreePlan = { action: "degrade", reason: created.reason ?? "worktree 创建失败，降级为普通执行" };
-                }
-              }
-            }
+            // v0.5-phase3（RFC T3.3）worktree 模块退役：不再建插件 worktree，
+            // params.worktree 仅为兼容保留（官方 ACP 路径由薄壳注记指路官方 worktreeName；
+            // plugin-runner 路径忽略，降级原因不再记 worktree 台账事件）。
 
             const policy = resolvePolicy(cfg, route);
             let onFinalHandler: ((rec: TaskRecord) => void) | undefined;
@@ -244,8 +226,7 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
                 ledger,
                 tasksDir,
                 notifyCommand: cfg.notifyCommand,
-                // v0.4.8 worktree 隔离：仅首次派发沿用计划好的 taskId（与 worktree 目录/分支名一致）；重试/降级任务自生成 ID
-                ...(worktreePlan.action === "create" && meta.isInitial ? { taskId: worktreePlan.taskId } : {}),
+                // v0.4.8 worktree 隔离退役（v0.5-phase3）：taskId 仅剩测试/编排显式传参用途；重试/降级任务自生成 ID
                 ...(onFinalRef ? { onFinal: onFinalRef } : {}),
               };
               if (transport.kind === "stdio-rpc") {
@@ -315,39 +296,7 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
 
             // 路由决策入事件台账（挂首个任务记录：选了谁、为什么）
             if (outcome.rec) {
-              // v0.4.8 worktree 决策入台账：created = worktree 接管 cwd（挂 worktreePath/branch 字段）；degraded = 降级原因
-              try {
-                if (worktreePlan.action === "create") {
-                  ledger.append({
-                    ...outcome.rec,
-                    worktreePath: worktreePlan.path,
-                    worktreeBranch: worktreePlan.branch,
-                  });
-                  ledger.addEvents(outcome.rec.id, [
-                    {
-                      type: "worktree",
-                      payload: {
-                        decision: "created",
-                        path: worktreePlan.path,
-                        branch: worktreePlan.branch,
-                        ownerTaskId: worktreePlan.taskId,
-                        attempt: outcome.rec.id,
-                      },
-                      ts: new Date().toISOString(),
-                    },
-                  ]);
-                } else if (worktreePlan.action === "degrade") {
-                  ledger.addEvents(outcome.rec.id, [
-                    {
-                      type: "worktree",
-                      payload: { decision: "degraded", reason: worktreePlan.reason },
-                      ts: new Date().toISOString(),
-                    },
-                  ]);
-                }
-              } catch {
-                // 事件写入失败不影响响应
-              }
+              // v0.5-phase3（T3.3）worktree 模块退役：worktree 决策/降级台账事件不再记录
               try {
                 ledger.addEvents(outcome.rec.id, [
                   {

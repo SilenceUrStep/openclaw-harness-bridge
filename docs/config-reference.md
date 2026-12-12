@@ -7,7 +7,7 @@ watchdog and daily report all come with working defaults). This table is generat
 the same source the `harness_doctor` config check uses (`src/lifecycle/doctor.ts → CONFIG_KEY_TABLE`).
 
 > **Repo layout (2026-12 module reorg)**: `src/core/` (ledger/adapters/transport/params + shared types) ·
-> `src/runner/` (cli/http/dsh runners + resilience/routing/worktree/permission) ·
+> `src/runner/` (cli/dsh runners + thin-shell/routing) ·
 > `src/observability/` (metrics/statusline/agent-ops-log/daily-report/selfcheck/diagnose) ·
 > `src/lifecycle/` (watchdog/health/doctor/doctor-schedule/lost-sweep) ·
 > `src/assistant/` (turnprepare/taskboard-auto/wake-agent/mount/sync) ·
@@ -43,7 +43,7 @@ the same source the `harness_doctor` config check uses (`src/lifecycle/doctor.ts
 | `timeouts.sessionCheckMaxRetries` | `3` | v0.4.3 consecutive still-running checks before a stall alert |
 | `permissionAsk.enabled` | `true` | v0.4.12 OpenCode permission-ask human-approval channel (http tasks): probe pending permissions during the runner loop, push `HB_ALERT=permission_ask` once per requestID, expose `harness_permission` list/reply |
 | `permissionAsk.timeoutMs` | `1800000` | v0.4.12 pending-permission timeout ms (30 min); on expiry auto-`POST /permission/{id}/reply` with `reject` and push `HB_ALERT=permission_timeout` |
-| `worktree.enabled` | `false` | v0.4.8 allow `harness_run` `worktree=true` to run the task in an isolated git worktree (`<dataDir>/worktrees/<taskId>`, branch `hb-wt/<taskId>`); `false` degrades to normal execution with a ledger event |
+| `worktree.enabled` | *(removed in v0.5-phase3)* | v0.4.8 allowed `harness_run` `worktree=true` to run the task in an isolated plugin git worktree. Retired with the worktree module — for isolation use the official `worktreeName` parameter on `sessions_spawn` (native subagents) |
 | `doctorSchedule.enabled` | `true` | v0.4.8 scheduled doctor run (v0.4.7 checks on a daily timer); error-level findings push `HB_ALERT=doctor_report` via `notifyCommand`, green/warn-only runs stay ledger-only |
 | `doctorSchedule.hour` | `8` | v0.4.8 doctor schedule hour (Asia/Shanghai), once per day |
 | `hostVersionOverride` | *(none — auto-detect via api / `OPENCLAW_VERSION` env / `openclaw` package.json)* | v0.4.8 pin the host version reported by doctor, skipping the feature-detect fallback chain (for hosts without a version API) |

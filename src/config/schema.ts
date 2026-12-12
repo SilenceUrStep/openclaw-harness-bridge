@@ -86,16 +86,6 @@ const configSchema = Type.Object({
       ),
     }),
   ),
-  worktree: Type.Optional(
-    Type.Object({
-      enabled: Type.Optional(
-        Type.Boolean({
-          description:
-            "v0.4.8 worktree 隔离开关（默认 false）：开启后 harness_run 传 worktree=true 才会在 <dataDir>/worktrees/<taskId> 建独立 git worktree（分支 hb-wt/<taskId>）执行任务",
-        }),
-      ),
-    }),
-  ),
   doctorSchedule: Type.Optional(
     Type.Object({
       enabled: Type.Optional(

@@ -30,7 +30,7 @@ export function buildLifecycleTools(deps: ToolDeps, tool: any) {
           name: "harness_doctor",
           label: "Harness Doctor",
           description:
-            "v0.4.7 一键体检，检查项收口：各 adapter 探活健康 / 宿主与 binary 版本探测 / binary 诊断（PATH、悬空符号链接线索）/ 台账健康（SQLite 完整性、WAL 大小、任务统计）/ worktree 残留（v0.4.8，已结束任务遗留的 worktree 清理提示）/ 配置校验（全部配置键当前值 vs 默认值）。输出人话体检报告：每项一行结论 + ✅/⚠️/❌ 分级 + 异常项修复建议。",
+            "v0.4.7 一键体检，检查项收口：各 adapter 探活健康 / 宿主与 binary 版本探测 / binary 诊断（PATH、悬空符号链接线索）/ 台账健康（SQLite 完整性、WAL 大小、任务统计）/ 配置校验（全部配置键当前值 vs 默认值）。输出人话体检报告：每项一行结论 + ✅/⚠️/❌ 分级 + 异常项修复建议。",
           parameters: Type.Object({}),
           execute: async (_params: any, config: any) => {
             const cfg = config as BridgeConfig;
