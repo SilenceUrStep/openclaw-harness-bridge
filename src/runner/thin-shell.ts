@@ -144,7 +144,7 @@ export function buildThinShellResponse(req: ThinShellRequest): ThinShellResponse
   }
   if (req.worktreeRequested) {
     notes.push(
-      "worktree=true 已忽略：官方 ACP 不支持 worktree 隔离（官方仅 native 子代理支持）；如需隔离请用 sessions_spawn runtime 缺省的 native 子代理或切回 delegate.backend=plugin-runner。",
+      "worktree=true 已忽略：官方 ACP 不支持 worktree 隔离（插件侧 worktree 模块已于 v0.5-phase3 退役）；如需隔离请用 sessions_spawn 的官方 worktreeName 参数（native 子代理）。",
     );
   }
   const resumeSessionId = req.retryResumeSessionId ?? req.resumeSessionId;

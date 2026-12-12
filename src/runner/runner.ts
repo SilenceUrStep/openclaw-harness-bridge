@@ -55,7 +55,7 @@ export interface RunOptions {
   prompt: string;
   resumeSessionId?: string;
   cwd?: string;
-  /** v0.4.8 worktree 隔离：显式指定任务 ID（worktree 分支/目录名与之一致），缺省自动生成 */
+  /** v0.4.4 显式任务 ID 覆盖（worktree 隔离退役后仅测试/编排显式传参用途），缺省自动生成 */
   taskId?: string;
   wait: boolean;
   timeoutMs: number;
