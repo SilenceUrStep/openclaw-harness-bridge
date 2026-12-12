@@ -1,5 +1,11 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+// v0.5-comm：payload 截断守卫抽到 payload-guard.ts（task_event 与 message 信封共用同一 2KB 纪律），
+// 此处 re-export 保持既有导入面（runner-dsh / tests）不变
+import { MAX_PAYLOAD_BYTES, truncate2kb, truncatePayload } from "./payload-guard.js";
+export { MAX_PAYLOAD_BYTES, truncate2kb };
+// v0.5-comm：消息信箱（同库 message 表，MAILBOX SCHEMA 由 init() 统一执行——沿用现有迁移机制）
+import { Mailbox, MESSAGE_SCHEMA_SQL } from "./mailbox.js";
 
 export type TaskStatus =
   | "running"
@@ -123,46 +129,6 @@ export interface LedgerEvent {
   type: LedgerEventType | string;
   payload: unknown;
   ts: string;
-}
-
-/** payload JSON 与其中长字符串的单条截断上限（RFC 5.1：2KB） */
-export const MAX_PAYLOAD_BYTES = 2048;
-
-export function truncate2kb(text: string, max = MAX_PAYLOAD_BYTES): string {
-  if (text.length <= max) return text;
-  return `${text.slice(0, max)}…[truncated ${text.length - max} chars]`;
-}
-
-/** 整行 payload ≤ 2KB：先字段级截断保 JSON 可解析，超限再硬截断兜底 */
-function truncatePayload(payload: unknown): string {
-  const safe = (v: unknown): string => {
-    try {
-      return JSON.stringify(v) ?? "null";
-    } catch {
-      return JSON.stringify({ unserializable: true });
-    }
-  };
-  let json = safe(payload);
-  if (json.length <= MAX_PAYLOAD_BYTES) return json;
-  for (const cap of [2016, 128, 24]) {
-    json = safe(shrinkStrings(payload, cap, 0));
-    if (json.length <= MAX_PAYLOAD_BYTES) return json;
-  }
-  return `${json.slice(0, MAX_PAYLOAD_BYTES)}…[truncated]`;
-}
-
-function shrinkStrings(v: unknown, cap: number, depth: number): unknown {
-  if (depth > 4) return v;
-  if (typeof v === "string") return v.length > cap ? truncate2kb(v, cap) : v;
-  if (Array.isArray(v)) return v.map((x) => shrinkStrings(x, cap, depth + 1));
-  if (v && typeof v === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      out[k] = shrinkStrings(val, cap, depth + 1);
-    }
-    return out;
-  }
-  return v;
 }
 
 const STATUS_ALIASES: Record<string, TaskStatus> = {
@@ -473,6 +439,8 @@ export class Ledger {
   private driver: SqlDriver | null = null;
   private inited = false;
   private seqCounters = new Map<string, number>();
+  /** v0.5-comm：同库消息信箱（惰性创建，随 Ledger 生命周期） */
+  private mailboxInst: Mailbox | null = null;
 
   constructor(
     readonly dbPath: string,
@@ -495,8 +463,19 @@ export class Ledger {
     driver.exec("PRAGMA synchronous=NORMAL");
     migrateColumns(driver); // 先补列，SCHEMA_SQL 的索引才能引用
     driver.exec(SCHEMA_SQL);
+    driver.exec(MESSAGE_SCHEMA_SQL); // v0.5-comm：message 表幂等建表（旧库打开即自动补表）
     this.driver = driver;
     this.inited = true;
+  }
+
+  /**
+   * v0.5-comm（P0）消息信箱访问器：与 task 台账同库同连接（单库单写者模式延续），
+   * 信箱随 Ledger close 一起关闭，进程内经 openLedgerAt 缓存复用。
+   */
+  mailbox(): Mailbox {
+    this.init();
+    if (!this.mailboxInst) this.mailboxInst = new Mailbox(this.driver as SqlDriver);
+    return this.mailboxInst;
   }
 
   /** 供测试与进程退出时关闭连接 */
@@ -506,6 +485,7 @@ export class Ledger {
       this.driver = null;
       this.inited = false;
     }
+    this.mailboxInst = null;
     this.seqCounters.clear();
   }
 
