@@ -1,20 +1,20 @@
 # openclaw-plugin-harness-bridge
 
-[![version](https://img.shields.io/badge/version-0.4.12-blue)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![tests](https://img.shields.io/badge/tests-353%20passing-brightgreen)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![OpenClaw%20plugin](https://img.shields.io/badge/OpenClaw-plugin-orange)](https://docs.openclaw.ai/plugins)
+[![version](https://img.shields.io/badge/version-0.4.15-blue)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![tests](https://img.shields.io/badge/tests-315%20passing-brightgreen)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![OpenClaw%20plugin](https://img.shields.io/badge/OpenClaw-plugin-orange)](https://docs.openclaw.ai/plugins)
 
 [English](README.md) · 中文
 
 从 OpenClaw 助手注册、配置、委派并监控多个编码 agent harness（OpenCode、Claude Code、Codex CLI 等）。
 
-> **状态**：v0.4.12 生产运行中 · RFC 社区评审中 — [openclaw/openclaw#172583](https://github.com/openclaw/openclaw/issues/172583)
+> **状态**：**v0.5 仅本地（local-only）**——不发 ClawHub、不发公开版，`v0.4.15` 为最后一个公开发布版本。v0.5 是一次性退役阶段：官方 OpenClaw 面已覆盖更好的能力全部直接删除（见 [docs/RFC-v0.5.md](docs/RFC-v0.5.md)）；v0.4 线生产运行中 · RFC 社区评审中 — [openclaw/openclaw#172583](https://github.com/openclaw/openclaw/issues/172583)
 >
-> 设计背景与社区讨论稿见 [docs/RFC.md](docs/RFC.md)（v0.1）· [docs/RFC-v0.3.md](docs/RFC-v0.3.md)（v0.3：SDK 级管理）
+> 设计背景与社区讨论稿见 [docs/RFC.md](docs/RFC.md)（v0.1）· [docs/RFC-v0.3.md](docs/RFC-v0.3.md)（v0.3：SDK 级管理）· [docs/RFC-v0.5.md](docs/RFC-v0.5.md)（v0.5：退役）
 
 ## 定位
 
 OpenClaw 官方已提供接入外部 agent 的插件面——**Agent Harness 插件**（为 agent turn 提供原生会话运行时，替换内嵌执行器）、**CLI backend 插件**、**Tool 插件**与 **Channel/Provider 插件**（见[官方插件文档](https://docs.openclaw.ai/plugins)）。这些官方面解决的是「OpenClaw 会话跑**在** harness 上」——对话级接入。
 
-**harness-bridge 是官方定义之外的补强——任务级编排层，完全基于公开插件 API 构建。** 它把你的 OpenClaw 助手变成一支编码 agent harness 舰队的控制平面：探活健康、同步模型配置、委派任务、事件级台账跟踪进度、按能力路由+回退链、推送告警——助手始终是唯一的决策大脑。
+**harness-bridge 是官方定义之外的补强——任务级编排层，完全基于公开插件 API 构建。** 它把你的 OpenClaw 助手变成一支编码 agent harness 舰队的控制平面：探活健康、同步模型配置、委派任务、事件级台账跟踪进度、按能力路由、推送告警——助手始终是唯一的决策大脑。
 
 | 官方插件面 | harness-bridge（本插件） |
 |---|---|
@@ -28,21 +28,27 @@ OpenClaw 官方已提供接入外部 agent 的插件面——**Agent Harness 插
 **本插件解决的是重度用户的多 harness 编排问题**——当你的 OpenClaw 助手背后同时跑着 2 个以上 coding agent（OpenCode + Claude Code + Codex CLI 混编），并且：
 
 - **跨天/后台长任务**：派出去的任务要跑几十分钟到几小时，人不能一直盯着——需要台账跟踪、完成告警、失败归因
-- **多 harness 混编**：不同任务路由给不同 agent（编码给 opencode、分析给 dsh），需要统一的健康探活和模型配置同步
-- **团队/生产环境**：需要成本与 token 核算、任务历史可审计、worktree 隔离保护主分支、权限 ask 人工审批
+- **多 harness 混编**：不同任务路由给不同 agent（编码经官方 ACP 给 opencode、杂活给 dsh），需要统一的健康探活和模型配置同步
+- **团队/生产环境**：需要成本与 token 核算、任务历史可审计、告警经你自配的 `notifyCommand` 推送
 
-如果你只是**单 harness 串行使用**，OpenClaw 内置的 subagents / Lobster 已经够用，不需要本插件——装了反而是负担。
+## 何时不需要本插件
+
+出现以下任一情况，请直接跳过本插件——官方插件面已覆盖对应能力，装本插件纯属负担：
+
+- **单 harness 串行使用** — OpenClaw 内置 subagents / Lobster 已覆盖「跑一个编码 agent、拿回结果」，给单一串行 harness 套台账+告警层是噪音。
+- **只需要对话级接入** — 想要的只是 OpenClaw 会话跑**在** harness 上（Agent Harness 插件 / CLI backend），直接用官方面即可；harness-bridge 刻意不碰这一层。
+- **编码任务只委派给 OpenCode 且走官方 ACP** — 这已是默认路径（`delegate.backend=official-acp`）：插件只做 `sessions_spawn` 调用计划整形，官方 hooks 把 run 投影进台账，插件剩余价值只有微信状态行/失败告警/成本日报。这些也不要的话，就不需要本插件。
+- **想要执行层重试/降级链/权限门禁** — v0.5 已刻意移除（审批通道由官方 ACP permissions 替代；失败处理=告警+人工重试）。执行层确实需要这些能力，请停留在 [`v0.4-final`](https://github.com/SilenceUrStep/openclaw-harness-bridge/tree/v0.4-final) tag，不要在本版本里找。
 
 > 社区背景：这个缺口是真实的——[openclaw#62581](https://github.com/openclaw/openclaw/issues/62581)（persistent agent 间委派缺失）、[#64435](https://github.com/openclaw/openclaw/issues/64435)（多 coding agent supervisor 缺失）、[#58463](https://github.com/openclaw/openclaw/issues/58463)（用户被迫用 shell 脚本 + SOUL.md hack 造脆弱桥接）。HN 上的行业共鸣："It overwhelms everyone's ability to keep track of what it's doing"——多 agent 状态跟踪是行业级裂缝，harness-bridge 的事件级台账 + 终态唤醒就是为填这个裂缝。
 
 ## 亮点
 
 - **声明式 adapter** — 一个 JSON 文件接入新 harness，零插件代码改动（内置：`opencode` 生产验证 / `claude-code`、`codex` 社区 stub / `echo` 联调示例）
-- **事件级台账** — SQLite（WAL）`task` + `task_event` 双表，成本/Token 核算，30 天自动保留
-- **能力路由** — `taskType → harness` 路由 + 自动重试 + 回退链，每次决策写台账
-- **两级超时** — idle/会话状态核查 + 工作区产出探测，替代粗放杀进程
-- **worktree 隔离** — `worktree=true` 在独立 `hb-wt/<taskId>` 分支执行，产出保留人工审查合并
-- **人在回路** — 告警经你自配的 `notifyCommand` 推送；OpenCode 权限 ask 人工批准通道（`harness_permission`）
+- **事件级台账** — SQLite（WAL）`task` + `task_event` 双表，成本/Token 核算，30 天自动保留；官方 ACP 子代理同样投影进台账（`source=official-subagent`）
+- **薄壳直派** — `harness_run` 到 `opencode` 返回官方 `sessions_spawn`（ACP）调用计划，由模型执行，插件自身不跑任务
+- **统一观测面** — 状态行/失败告警/成本日报双源合并（插件任务 + 官方子代理，去重）
+- **人通知、人重试** — 告警经你自配的 `notifyCommand` 推送；无内置重试/降级机制（v0.5 刻意移除）
 - **零配置** — 每个键都有可用默认值，完整清单见 [docs/config-reference.md](docs/config-reference.md)
 
 ## 安装
@@ -118,7 +124,7 @@ harness_status { }                                        // 查进度 / 结果
 
 本插件会执行/读取什么的透明说明——写给 ClawHub 人工审查者（帮助理解静态扫描 suspicious 标记的成因），也供安装前审计：
 
-- **spawn 子进程是插件的本体功能，不是异常行为。** 任务委派的实现方式就是启动你配置的 harness 二进制（`opencode`、`dsh`，或任意声明式 adapter 的 `delegate.run` 命令行）。此外还会 spawn：`git`（`worktree=true` 任务的 worktree 创建、`git status` 工作区产出探测）、`openclaw` CLI（v0.4.12 agent 唤醒经 `openclaw system event`，默认关闭）、以及你自己配置的 `notifyCommand` shell 命令。没有其他执行路径——被 spawn 的命令全部来自你本地可控的配置，绝无远端输入拼接。
+- **spawn 子进程是插件的本体功能，不是异常行为。** 任务委派的实现方式就是启动你配置的 harness 二进制（`opencode`、`dsh`，或任意声明式 adapter 的 `delegate.run` 命令行）。此外还会 spawn：`git`（`git status` 工作区产出探测）以及你自己配置的 `notifyCommand` shell 命令。没有其他执行路径——被 spawn 的命令全部来自你本地可控的配置，绝无远端输入拼接。
 - **凭证从环境变量读取**（如 OpenCode HTTP transport 从网关环境变量读 `OPENCODE_SERVER_USERNAME` / `OPENCODE_SERVER_PASSWORD`，对你自己的 `opencode serve` 做 basic auth）。插件不硬编码、不打印日志、不落盘任何密钥。
 - **所有对外通知只经你自配的 `notifyCommand` 脚本发出。** 插件自身不调用任何第三方服务：告警载荷经 `HB_*` 环境变量交给你的脚本，发到哪完全由你的配置决定。对外网络访问仅限 adapter/配置文件中声明的 harness 端点（如本地 `opencode serve`）。
 - **数据全部留在本地。** SQLite 台账、任务日志、观测归档与 ops 日志都在插件数据目录下（默认 `~/.openclaw/harness-bridge`）；事件 payload 按字段 2KB 截断，默认 30 天自动清理。
@@ -130,12 +136,21 @@ harness_status { }                                        // 查进度 / 结果
 | 工具 | 作用 |
 |------|------|
 | `harness_list` | 列出已注册 harness 及健康状态（二进制/版本/配置文件存在性） |
-| `harness_doctor` | v0.4.7 一键体检（v0.4.8 新增 worktree 残留检查）：adapter 探活 / 宿主与 binary 版本 / binary 诊断（PATH、悬空链接线索）/ 台账健康（SQLite 完整性、WAL、任务统计）/ worktree 残留 / 配置校验（当前值 vs 默认值），✅/⚠️/❌ 分级 + 修复建议 |
+| `harness_doctor` | v0.4.7 一键体检：adapter 探活 / 宿主与 binary 版本 / binary 诊断（PATH、悬空链接线索）/ 台账健康（SQLite 完整性、WAL、任务统计）/ 配置校验（当前值 vs 默认值），✅/⚠️/❌ 分级 + 修复建议 |
 | `harness_sync_models` | 按统一参数字典校准各 harness 模型配置（报告 / 字段级 merge 写回 / 切默认模型） |
-| `harness_run` | 委派任务（默认后台执行 + 台账；`wait=true` 同步等待；v0.4.8 `worktree=true` 在隔离 git worktree（分支 `hb-wt/<taskId>`）中执行） |
-| `harness_status` | 查询任务台账（状态/退出码/会话 ID/耗时/输出尾部）；v0.4.7 默认摘要模式：一行一任务（taskId/harness/状态/耗时/成本），`summary=false` 返回原始 JSON；v0.4.8 附带 worktree 隔离任务提示；v0.4.11 `events` 查询默认只回最新 50 条事件（`limit` 上限 1000，附 `total`/`truncated`） |
+| `harness_run` | 委派任务（默认后台执行 + 台账；`wait=true` 同步等待）。默认 `delegate.backend=official-acp` 下路由到 `opencode` 返回薄壳化的官方 `sessions_spawn`（ACP）调用计划（原样执行即可）；`plugin-runner` 回退仅覆盖 cli/stdio-rpc harness（dsh / echo / claude-code / codex——http runner 已于 v0.5 退役） |
+| `harness_status` | 查询任务台账（状态/退出码/会话 ID/耗时/输出尾部）；v0.4.7 默认摘要模式：一行一任务（taskId/harness/状态/耗时/成本），`summary=false` 返回原始 JSON；v0.4.11 `events` 查询默认只回最新 50 条事件（`limit` 上限 1000，附 `total`/`truncated`） |
 | `harness_mount` | 把共享知识库目录挂载进 harness（external_directory 放行 + instructions 注入；dry-run/apply，幂等） |
-| `harness_permission` | v0.4.12 — OpenCode 权限 ask 人工批准通道：`action=list` 列出挂起权限请求（requestID/sessionID/权限名/参数详情，尽量映射所属任务 taskId）；`action=reply` 审批（`once` 仅本次放行 / `always` 永久放行 / `reject` 拒绝）。配合 permission_ask 告警使用；挂起超 `permissionAsk.timeoutMs`（默认 30 分钟）自动 reject |
+
+> `harness_permission` 已于 v0.5-phase3 移除——权限审批请使用官方 OpenCode ACP permission 提示。
+
+## v0.5 新特性（local-only）
+
+> v0.5 **不发布**（不发 ClawHub、不发公开版）。本阶段为一次性退役：官方 OpenClaw 面已覆盖更好的能力直接删除（不留 deprecated）。回滚点：tag `v0.4-final`。
+
+- **阶段 1——观测投影**：官方 ACP 子代理投影进插件台账/状态行/失败告警/成本日报（`source=official-subagent`，双源去重），per-run token 核算。
+- **阶段 2——路由默认化 + 薄壳化**：`routing.mode=guided` 无任务回合注入简短委派路由提示（编码→官方 ACP、杂活→dsh、纯推理→native）；`harness_run` 到 `opencode` 改为薄壳翻译——返回官方 `sessions_spawn`（ACP）调用计划而非插件代跑；`delegate.backend` 双轨（official-acp 默认 / plugin-runner 配置回退）。
+- **阶段 3——一次性退役**：http runner（~1.2k 行）、旧定时器（wake-agent / watchdog / metrics 采样 / 启动自检）、worktree 模块、`harness_permission` 工具、重试/降级编排及其配置键全部删除。失败处理改为告警+人工重试；权限门禁依赖官方 ACP permissions。
 
 ## v0.4.15 新特性
 
@@ -317,12 +332,12 @@ harness_status { }                                        // 查进度 / 结果
 | `healthWatchdog.enabled` / `healthWatchdog.intervalMs` | `true` / 300000 | v0.4.3 — 定时健康探活 |
 | `routing.*` | 重试 1 次（该配置段存在时） | v0.4.3 — 路由规则 / 回退链 / 重试 |
 | `timeouts.idleTimeoutMs` / `maxDurationMs` / `sessionCheckMaxRetries` | 300000 / 7200000 / 3 | v0.4.3 — HTTP 两级超时 |
-| `worktree.enabled` | `false` | v0.4.8 — 允许 `harness_run` `worktree=true` 在隔离 git worktree 中执行任务 |
+| `worktree.enabled` | *(v0.5-phase3 已移除)* | v0.4.8 曾允许 `harness_run` `worktree=true` 在隔离 git worktree 中执行；随 worktree 模块退役——隔离请用官方 `sessions_spawn` 的 `worktreeName` 参数（native 子代理） |
 | `doctorSchedule.enabled` / `doctorSchedule.hour` | `true` / 8 | v0.4.8 — doctor 定时体检（error 级发现推送 `doctor_report`） |
 | `hostVersionOverride` | 无 | v0.4.8 — 固定 self-check / doctor 上报的宿主版本（跳过自动探测） |
 | `sampler.enabled` / `sampler.archiveDays` | `false`（默认关闭）/ 30 | v0.4.10 — 观测采样器总开关（关 = 完全不启动采样定时器）+ 按天归档保留天数 |
 | `permissionAsk.enabled` / `permissionAsk.timeoutMs` | `true` / 1800000 | v0.4.12 — OpenCode 权限 ask 人工批准通道：runner 循环内探测挂起权限、推 `permission_ask`、超时自动 reject 并推 `permission_timeout` |
-| `wakeAgent.enabled` / `wakeAgent.timeoutMs` | `false`（默认关闭）/ 15000 | v0.4.12 — 任务终态经 `openclaw system event` 注入唤醒编排 agent（见「告警通道」） |
+| `wakeAgent.enabled` / `wakeAgent.timeoutMs` | *(v0.5-phase3 已移除)* | v0.4.12 曾支持任务终态经 `openclaw system event` 注入唤醒编排 agent；随 wake-agent 模块退役（完成信号统一走 `notifyCommand` 通知） |
 
 ## 告警通道（Alert channels）
 
@@ -343,7 +358,7 @@ harness_status { }                                        // 查进度 / 结果
 | `selfcheck` | 升级后冒烟自检报告 | `HB_SELFCHECK` `HB_HOST_VERSION` `HB_DETAIL` `HB_TIME` |
 | `daily_report` | v0.4.7 — 台账日报（内置定时器推送） | `HB_NOTIFY`（报告文本） `HB_REPORT_DATE` |
 | `doctor_report` | v0.4.8 — 定时体检发现 error 级检查项（每天最多一次；全绿/仅 warn 只写台账） | `HB_DETAIL`（异常摘要） `HB_TIME` |
-| `permission_ask` | v0.4.12 — OpenCode 任务被权限 ask 挂起（runner 循环内探测；每 requestID 一次，`harness_permission` 人工审批） | `HB_TASK_ID` `HB_SESSION_ID` `HB_REQUEST_ID` `HB_PERMISSION_DETAIL`（工具名 + 参数摘要，800 字符截断） `HB_TIME` |
+| `permission_ask` | v0.4.12 — OpenCode 任务被权限 ask 挂起（v0.5-phase3 起插件不再产生该告警，脚本标签保留兼容） | `HB_TASK_ID` `HB_SESSION_ID` `HB_REQUEST_ID` `HB_PERMISSION_DETAIL`（工具名 + 参数摘要，800 字符截断） `HB_TIME` |
 | `permission_timeout` | v0.4.12 — 权限挂起超 `permissionAsk.timeoutMs`（默认 30 分钟）；经 reply 端点自动 reject（不节流，每 requestID 一次） | `HB_TASK_ID` `HB_SESSION_ID` `HB_REQUEST_ID` `HB_PERMISSION_DETAIL` `HB_TIME` |
 
 v0.4.7 渲染契约（随包脚本）：每条告警标题带来源标记——`[harness告警·task-failed]` / `[harness告警·stall]` /
