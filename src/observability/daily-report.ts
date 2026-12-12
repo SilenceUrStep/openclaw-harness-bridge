@@ -240,10 +240,23 @@ export function registerDailyReport(opts: DailyReportOptions): NodeJS.Timeout {
     try {
       const now = shanghaiNow();
       if (now.hour < hour) return; // 未到推送时刻
-      if (sentDates.has(now.date)) return; // 今日已发过
+      // v0.5-comm: 每次 tick 前重读持久化标记——12-12 日报四连发事故根因：长跑 official run
+      // retain 多代插件实例，每代 register 各建定时器且内存 sentDates 互不可见，21:00 齐鸣。
+      // 以文件为唯一真源做跨实例/跨进程去重（读盘 fail-open 保持原语义）。
+      loadSentDates();
+      if (sentDates.has(now.date)) return; // 今日已发过（含其他实例/进程已发的）
       const cmd = opts.notifyCommand;
       if (!cmd) return; // 未配置推送通道，跳过（不标记已发）
       const report = buildDailyReport(opts.ledgerDbPath);
+      // v0.5-comm: claim-then-send——先落标记再发送，宁可极端情况漏发（可经 harness_status
+      // 补看）不可重复轰炸；同时关闭 spawn 与 set 之间的并发窗口
+      sentDates.set(now.date, true);
+      // 只留最近 7 天标记，防长驻进程缓慢膨胀
+      if (sentDates.size > 7) {
+        const oldest = sentDates.keys().next().value;
+        if (oldest) sentDates.delete(oldest);
+      }
+      saveSentDates();
       // v0.4.7 补 HB_ALERT 类型标记：通知脚本按 daily_report 分支直接渲染报告原文，
       // 不再因缺类型掉进 task_failed 分支被误报成「任务失败」
       // v0.4.14：统一 spawnAlert（治 P0-4）
@@ -255,13 +268,6 @@ export function registerDailyReport(opts: DailyReportOptions): NodeJS.Timeout {
           HB_REPORT_DATE: now.date,
         },
       });
-      sentDates.set(now.date, true);
-      // 只留最近 7 天标记，防长驻进程缓慢膨胀
-      if (sentDates.size > 7) {
-        const oldest = sentDates.keys().next().value;
-        if (oldest) sentDates.delete(oldest);
-      }
-      saveSentDates(); // v0.4.14 持久化，重启后不重发
     } catch {
       // fail-open：日报失败静默，下一分钟重试
     }
