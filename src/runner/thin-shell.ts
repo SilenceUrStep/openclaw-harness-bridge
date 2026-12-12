@@ -11,6 +11,7 @@
  * 双轨（RFC T2.3）：delegate.backend=plugin-runner（配置回退）或目标非薄壳
  * adapter（dsh/echo 等）时不经过本模块，走原 runner 链路。
  */
+import type { BridgeConfig, DelegateBackend } from "../core/adapters.js";
 
 /** 官方 ACP runtime 标识（sessions_spawn runtime 参数） */
 export const OFFICIAL_ACP_RUNTIME = "acp" as const;
@@ -119,6 +120,15 @@ function buildSpawnInstruction(): string {
     `（task 全文原样传递，不得改写或截断）；派发即完成本次委派，任务由官方 ACP 执行` +
     `并自动入台账（source=official-subagent），完成后用 harness_status 查收并收口。`
   );
+}
+
+/**
+ * v0.5-phase2（RFC T2.3）委派后端双轨解析：delegate.backend 未配置 = official-acp（编码默认值）；
+ * 显式 plugin-runner 为配置回退（官方 ACP 有坑时只改配置不动代码）。切换后 harness_run 行为随之切换：
+ * official-acp → opencode 薄壳直派（台账 source=official-subagent）；plugin-runner → 插件 runner（source=harness-bridge）。
+ */
+export function resolveDelegateBackend(cfg: Pick<BridgeConfig, "delegate">): DelegateBackend {
+  return cfg.delegate?.backend === "plugin-runner" ? "plugin-runner" : "official-acp";
 }
 
 /**

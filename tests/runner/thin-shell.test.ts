@@ -3,9 +3,11 @@ import {
   buildThinShellResponse,
   deriveTaskLabel,
   isThinShellTarget,
+  resolveDelegateBackend,
   translateDelegatePrompt,
   type ThinShellRequest,
 } from "../../src/runner/thin-shell.js";
+import type { BridgeConfig } from "../../src/core/adapters.js";
 
 function baseReq(overrides?: Partial<ThinShellRequest>): ThinShellRequest {
   return {
@@ -63,6 +65,27 @@ describe("translateDelegatePrompt（指令翻译）", () => {
 
   it("空 prompt 原样返回", () => {
     expect(translateDelegatePrompt("  ")).toBe("");
+  });
+});
+
+describe("resolveDelegateBackend（v0.5-phase2 RFC T2.3 委派后端双轨）", () => {
+  it("未配置 delegate = official-acp（编码默认值）", () => {
+    expect(resolveDelegateBackend({})).toBe("official-acp");
+    expect(resolveDelegateBackend({ delegate: {} })).toBe("official-acp");
+    expect(resolveDelegateBackend({ delegate: { backend: "official-acp" } })).toBe("official-acp");
+  });
+
+  it("显式 plugin-runner 为配置回退", () => {
+    expect(resolveDelegateBackend({ delegate: { backend: "plugin-runner" } })).toBe("plugin-runner");
+  });
+
+  it("双轨切换判定：official-acp + opencode 目标 → 薄壳；其余组合走原 runner 链路", () => {
+    const thinShell = (cfg: BridgeConfig, harness: string) =>
+      resolveDelegateBackend(cfg) === "official-acp" && isThinShellTarget(harness);
+    expect(thinShell({}, "opencode")).toBe(true);
+    expect(thinShell({}, "dsh")).toBe(false);
+    expect(thinShell({ delegate: { backend: "plugin-runner" } }, "opencode")).toBe(false);
+    expect(thinShell({ delegate: { backend: "plugin-runner" } }, "dsh")).toBe(false);
   });
 });
 
