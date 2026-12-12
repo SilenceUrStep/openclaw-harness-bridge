@@ -14,6 +14,16 @@
  * - 台账 append 自带终态保护与 COALESCE 合并：progress.ended 与 subagent_ended 双路结算
  *   幂等安全，后写覆盖前写（ richer 数据取胜），告警用内存 set 去重防双发。
  * - 全链路 fail-open：钩子/用量异常不阻断宿主。
+ *
+ * v0.5-phase1-fix（2026-12-12 隔离网关复现实锤，宿主 2026.12.2）：
+ * - ACP spawn 路径宿主从不派发 subagent_spawned（仅 subagent_progress(started)，
+ *   靠 onProgress started 回补）；run 终态的 progress(ended)/subagent_ended 从不
+ *   派发——registry completion wait 对 ACP run 静默挂死（agent.wait RPC 本身能
+ *   返回 ok/end_turn，断点在 registry wait 门禁，插件侧无法修）。
+ * - 修复：订阅 agent events lifecycle 流（对 ACP 子 run 完整派发终态相位
+ *   phase:end / phase:error，sessionKey == childSessionKey 可关联），经
+ *   onLifecycleEvent 第三路结算；与官方 hook 结算幂等（append 终态保护 +
+ *   last-write-wins + 告警去重）。
  */
 import type { TaskRecord, TaskStatus } from "../core/ledger.js";
 import type { Ledger } from "../core/ledger.js";
@@ -42,6 +52,32 @@ export interface OfficialEndEvent {
   endedAt?: number;
   outcome?: string;
   error?: string;
+}
+
+/**
+ * agent events lifecycle 流事件（2026-12-12 隔离实测宿主 2026.12.2）：
+ * ACP spawn 路径宿主只发 subagent_progress(started)，run 终态的
+ * subagent_progress(ended)/subagent_ended 从不派发（registry completion wait
+ * 对 ACP run 静默挂死）——但 agent events 的 lifecycle 流对 ACP 子 run 完整
+ * 派发终态相位（phase:end 正常/超时、phase:error 崩溃/结果错误，runId=子会话
+ * agent run id ≠ spawn runId，sessionKey == childSessionKey 可直连关联），
+ * 故以此作为第三结算路径兜底。
+ */
+export interface OfficialLifecycleEvent {
+  runId?: string;
+  stream?: string;
+  sessionKey?: string;
+  data?: {
+    phase?: string;
+    startedAt?: number;
+    endedAt?: number;
+    aborted?: boolean;
+    stopReason?: string;
+    error?: string;
+    executionSettled?: boolean;
+    timeoutPhase?: string;
+    terminalReply?: { disposition?: string; text?: string };
+  };
 }
 
 /** agent events usage 流事件（data.outputTokens 为该 run 累计输出 token） */
@@ -74,6 +110,26 @@ export function mapOutcomeToStatus(outcome?: string): TaskStatus {
 /** 失败告警判定：error / timeout / killed 需要微信告警（RFC T1.4） */
 export function isFailureOutcome(outcome?: string): boolean {
   return outcome === "error" || outcome === "timeout" || outcome === "killed";
+}
+
+/**
+ * lifecycle 流 phase:end 数据 → 官方 outcome 枚举（复用 mapOutcomeToStatus 映射）：
+ * 超时终态（timeoutPhase 或 stopReason=timeout，宿主 emitTerminalPhase 对 timeout run
+ * 附加 timeoutPhase + error 文本）→ timeout；有 error 文本 → error；aborted →
+ * cancelled；有 stopReason 或 terminalReply（ACP 子 run 成功终态实测形状：
+ * terminalReply{disposition,text}，无 stopReason）→ ok；其余（无终态证据）→
+ * unknown（不定态，等官方 subagent_ended 更正）。
+ */
+export function lifecycleToOutcome(data?: OfficialLifecycleEvent["data"]): string {
+  if (!data) return "unknown";
+  const stop = data.stopReason?.trim();
+  if (data.timeoutPhase || stop === "timeout") return "timeout";
+  if (typeof data.error === "string" && data.error.trim()) return "error";
+  if (data.aborted === true) return "cancelled";
+  if (stop) return "ok";
+  const reply = data.terminalReply;
+  if (data.executionSettled === true && typeof reply === "object" && reply != null) return "ok";
+  return "unknown";
 }
 
 /** fnv-1a 32bit：无 runId 时从 sessionKey 派生稳定短 id */
@@ -116,6 +172,8 @@ export interface OfficialCollector {
   onProgress(event: OfficialEndEvent & { phase?: string }): void;
   /** subagent_ended */
   onEnded(event: OfficialEndEvent): void;
+  /** agent events lifecycle 流（ACP run 终态兜底结算，宿主官方 ended hook 缺失时补位） */
+  onLifecycleEvent(event: OfficialLifecycleEvent): void;
   /** agent events usage 流 handle */
   onUsageEvent(event: OfficialUsageEvent): void;
   /** 测试/清理：清空内存态 */
@@ -210,8 +268,8 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
     });
   };
 
-  /** 终态结算：progress.ended（已知 outcome）与 subagent_ended 双路共用；告警按 taskId 去重 */
-  const settleRun = (event: OfficialEndEvent, viaProgress = false): void => {
+  /** 终态结算：progress.ended（已知 outcome）/ subagent_ended / lifecycle 流三路共用；告警按 taskId 去重 */
+  const settleRun = (event: OfficialEndEvent, viaProgress = false, viaLifecycle = false): void => {
     const sessionKey = event.targetSessionKey?.trim() || event.childSessionKey?.trim();
     if (!sessionKey && !event.runId) return;
     const meta = sessionKey ? pendingRuns.get(sessionKey) : undefined;
@@ -264,6 +322,7 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
       durationMs,
       tokensOutput,
       ...(viaProgress ? { viaProgress: true } : {}),
+      ...(viaLifecycle ? { viaLifecycle: true } : {}),
     });
     // 失败告警（RFC T1.4）：error/timeout/killed，按 taskId 去重（双路结算只发一条）
     if (isFailureOutcome(outcome) && !alertedTasks.has(taskId)) {
@@ -351,6 +410,78 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
         settleRun(event);
       } catch (err) {
         try { console.error(`[harness-bridge] official ended hook failed: ${(err as Error).message}`); } catch { /* ignore */ }
+      }
+    },
+    onLifecycleEvent(event) {
+      try {
+        if (event.stream && event.stream !== "lifecycle") return;
+        const data = event.data;
+        // 终态相位：end（正常/超时，宿主 emitEnd）与 error（崩溃/结果错误，宿主
+        // emitLifecycleError/emitPostTurnError 置 lifecycleEnded=true 后不再发 end，
+        // error 相位即最终终态）；start/model/finishing 等中间态不处理。
+        if (data?.phase !== "end" && data?.phase !== "error") return;
+        const sessionKey = event.sessionKey?.trim();
+        if (!sessionKey) return;
+        const outcome = lifecycleToOutcome(data);
+        if (outcome === "unknown") {
+          // 无终态证据（无 error/aborted/stopReason）：只留事件不定态，等官方 subagent_ended
+          // 注意 lifecycle 事件的 runId 是子会话 agent run id（≠ spawn runId），taskId 一律从内存/会话派生
+          const meta = pendingRuns.get(sessionKey);
+          const taskId = officialTaskId(meta?.runId, sessionKey);
+          writeEvent(taskId, "official_lifecycle", {
+            runId: meta?.runId,
+            childSessionKey: sessionKey,
+            phase: "end",
+            outcome: "unknown",
+          }, meta ? undefined : () => {
+            // 记录不存在时补 running 行承载事件（与 progress.ended unknown 同策略）
+            try {
+              deps.ledger().append({
+                id: taskId,
+                harness: "official",
+                source: "official-subagent",
+                status: "running",
+                sessionId: sessionKey,
+                title: "official run",
+                createdAt: new Date(now()).toISOString(),
+                startedAt: new Date(now()).toISOString(),
+              });
+            } catch { /* fail-open */ }
+          });
+          return;
+        }
+        const endedMs = typeof data.endedAt === "number" && Number.isFinite(data.endedAt) ? data.endedAt : now();
+        const settleWithRunId = (runId: string | undefined): void => {
+          settleRun({
+            childSessionKey: sessionKey,
+            runId,
+            outcome: lifecycleToOutcome(data),
+            error: data?.error,
+            reason: "lifecycle-stream",
+            endedAt: endedMs,
+          }, false, true);
+        };
+        const meta = pendingRuns.get(sessionKey);
+        if (meta) {
+          settleWithRunId(meta.runId);
+          return;
+        }
+        // 插件重载丢内存：按 sessionId 扫台账 running 官方行补结算（parent/announce 会话不匹配则忽略）
+        let running: TaskRecord[] = [];
+        try {
+          running = deps.ledger().latest({ harness: "official", status: "running" }, 200);
+        } catch {
+          return; // 台账不可读放弃
+        }
+        const match = running.find((r) => r.sessionId === sessionKey);
+        if (!match) return;
+        // official:<runId> → 还原 runId；official:sk:<hash>（无 runId）→ undefined（taskId 同式重算一致）
+        const rid = match.id.startsWith("official:") && !match.id.startsWith("official:sk:")
+          ? match.id.slice("official:".length)
+          : undefined;
+        settleWithRunId(rid || undefined);
+      } catch (err) {
+        try { console.error(`[harness-bridge] official lifecycle hook failed: ${(err as Error).message}`); } catch { /* ignore */ }
       }
     },
     onUsageEvent(event) {
