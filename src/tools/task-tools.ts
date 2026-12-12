@@ -7,7 +7,6 @@ import { getAdapter, listAdapters } from "../core/adapters.js";
 import { openLedgerAt, type Ledger, type TaskRecord } from "../core/ledger.js";
 import { runDshTask } from "../runner/runner-dsh.js";
 import { describePermission, fetchPendingPermissions, replyPermission } from "../runner/permission.js";
-import { wakeAgent } from "../assistant/wake-agent.js";
 import { Type } from "typebox";
 import { expandHome, resolveDataDir, type BridgeConfig } from "../core/adapters.js";
 import { resolveRoute, resolvePolicy } from "../runner/routing.js";
@@ -33,18 +32,16 @@ import { resolveEventLimit } from "../index.js";
 
 /**
  * v0.4.13 静默死区预警（harness_run 派单响应内联，纯提示不阻断派发）：
- * 后台派发（wait=false，同步等待无死区）且 wakeAgent.enabled !== true 且任务为短任务
+ * 后台派发（wait=false，同步等待无死区）且任务为短任务
  * （无预估时长或预估 ≤ 成功通知门槛）→ 返回警告文案，追加在返回体 notes 字段。
  */
 export function harnessRunSilentWarning(input: {
   wait: boolean;
-  wakeAgentEnabled?: boolean;
   successNotifyMinDurationMs?: number;
   estimatedDurationMs?: number | null;
 }): string | undefined {
   if (input.wait) return undefined;
   return silentDeadZoneWarning({
-    wakeAgentEnabled: input.wakeAgentEnabled,
     estimatedDurationMs: input.estimatedDurationMs,
     successNotifyMinDurationMs: input.successNotifyMinDurationMs,
   });
@@ -52,7 +49,6 @@ export function harnessRunSilentWarning(input: {
 
 /** 接线层注入的依赖（index.ts tools() 构造；对齐 index.ts 模块级引用） */
 export interface ToolDeps {
-  metricsSampler: any; // 类型随接线层对齐收紧
   openLedger: any; // 类型随接线层对齐收紧
   runResponse: any; // 类型随接线层对齐收紧
 }
@@ -248,12 +244,6 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
                 ledger,
                 tasksDir,
                 notifyCommand: cfg.notifyCommand,
-                // v0.4.12 任务终态唤醒 agent：默认关闭落在接线层（存在同会话 writer 竞争等不稳定因素，用户显式配置 enabled: true 才启用）；sessionKey 定向唤醒用户可见会话
-                wakeAgent: {
-                  enabled: cfg.wakeAgent?.enabled ?? false,
-                  timeoutMs: cfg.wakeAgent?.timeoutMs,
-                  sessionKey: cfg.wakeAgent?.sessionKey,
-                },
                 // v0.4.8 worktree 隔离：仅首次派发沿用计划好的 taskId（与 worktree 目录/分支名一致）；重试/降级任务自生成 ID
                 ...(worktreePlan.action === "create" && meta.isInitial ? { taskId: worktreePlan.taskId } : {}),
                 ...(onFinalRef ? { onFinal: onFinalRef } : {}),
@@ -375,13 +365,12 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
               } catch {
                 // 事件写入失败不影响响应
               }
-              // v0.4.13 静默死区预警：派单时刻暴露「短任务 + wakeAgent 关闭」的完成信号死区（纯提示不阻断）
+              // v0.4.13 静默死区预警：派单时刻暴露「短任务后台派发」的完成信号死区（纯提示不阻断）
               return deps.runResponse(
                 outcome.rec,
                 wait,
                 harnessRunSilentWarning({
                   wait,
-                  wakeAgentEnabled: cfg.wakeAgent?.enabled,
                   successNotifyMinDurationMs: cfg.successNotifyMinDurationMs,
                 }),
               );
@@ -393,7 +382,7 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
           name: "harness_status",
           label: "Harness Status",
           description:
-            "查询委派任务台账（SQLite）：状态/退出码/会话 ID/耗时/输出尾部/成本与 token 聚合/失败归因（fail_reason）。running 任务若进程已消失且无退出记录，自动标记 lost。新增：events=taskId 输出单任务事件时间线（v0.4.11 默认只回最新 50 条，传 limit 调整，上限 1000；返回体含 total 事件总数与 truncated 是否截断）；since/until 时间窗过滤；legacy=true 只读查看 v0.1 JSON Lines 旧台账；metrics=true 输出进程内存/事件循环延迟观测摘要（v0.4.1）；v0.4.7 摘要模式（默认开）：一行一任务（taskId/harness/状态/耗时/成本），summary=false 保留原始 JSON 输出。",
+            "查询委派任务台账（SQLite）：状态/退出码/会话 ID/耗时/输出尾部/成本与 token 聚合/失败归因（fail_reason）。running 任务若进程已消失且无退出记录，自动标记 lost。新增：events=taskId 输出单任务事件时间线（v0.4.11 默认只回最新 50 条，传 limit 调整，上限 1000；返回体含 total 事件总数与 truncated 是否截断）；since/until 时间窗过滤；legacy=true 只读查看 v0.1 JSON Lines 旧台账；v0.4.7 摘要模式（默认开）：一行一任务（taskId/harness/状态/耗时/成本），summary=false 保留原始 JSON 输出。",
           parameters: Type.Object({
             taskId: Type.Optional(Type.String({ description: "精确查询单个任务" })),
             harness: Type.Optional(Type.String({ description: "按 harness 过滤" })),
@@ -422,26 +411,9 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
             legacy: Type.Optional(
               Type.Boolean({ description: "只读查看 v0.1 JSON Lines 旧台账（不迁移不写入）" }),
             ),
-            metrics: Type.Optional(
-              Type.Boolean({
-                description: "v0.4.1 输出进程观测摘要：RSS/堆/事件循环延迟峰值与堆压力判断",
-              }),
-            ),
           }),
           execute: async (params: any, config: any) => {
             const cfg = config as BridgeConfig;
-            if (params.metrics === true) {
-              const summary = deps.metricsSampler.summary();
-              const pressure = deps.metricsSampler.heapPressure();
-              return {
-                metrics: summary,
-                heapLimitMb: deps.metricsSampler.heapLimitMb(),
-                heapPressure: pressure,
-                hint: pressure.pressured
-                  ? `堆已用 ${pressure.usedPct}% 超过阈值 85%，建议排查泄漏或调堆`
-                  : `堆已用 ${pressure.usedPct}%，正常范围（阈值 85%）`,
-              };
-            }
             const ledger = deps.openLedger(cfg);
             const limit = params.limit ?? 20;
             if (params.events) {

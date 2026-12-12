@@ -21,7 +21,7 @@ export const ONBOARDING_QUICKSTART = [
   "Quick Start（README「Quick Start」章节）：",
   "1. 启动 opencode serve（默认端口 4096），或安装 dsh 并确认其在 PATH 中；",
   "2. 配置 notifyCommand（后台任务完成/告警经它推送）；",
-  "3. 需要终态唤醒时配置 wakeAgent.enabled + wakeAgent.sessionKey；",
+  "3. 短任务后台派发有完成信号静默风险，可用 successNotifyMinDurationMs 调整成功通知门槛（≤0 禁用成功通知）；",
   "4. 随时可用 harness_doctor 工具体检环境（配置键见 docs/config-reference.md）。",
 ].join("\n");
 

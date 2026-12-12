@@ -27,40 +27,28 @@ describe("v0.4.13 静默死区修复：成功通知门槛默认 1 分钟", () =>
   });
 });
 
-describe("v0.4.13 派单时静默预警（silentDeadZoneWarning）", () => {
-  it("① wakeAgent 关闭（缺省）+ 无预估时长 → 返回警告文案", () => {
+describe("v0.4.13 派单时静默预警（silentDeadZoneWarning，v0.5-phase3 起 wake-agent 已退役）", () => {
+  it("① 缺省（后台派发）+ 无预估时长 → 返回警告文案", () => {
     const warning = silentDeadZoneWarning({});
     expect(warning).toBe(SILENT_DEAD_ZONE_WARNING);
     // ③ 文案含关键字
     expect(warning).toContain("⚠️ 静默风险");
-    expect(warning).toContain("wakeAgent 未开启");
     expect(warning).toContain("成功通知门槛");
     expect(warning).toContain("请同步等待或登记自动跟进");
   });
 
-  it("② wakeAgent 显式开启 → 不警告", () => {
-    expect(silentDeadZoneWarning({ wakeAgentEnabled: true })).toBeUndefined();
+  it("② 预估时长 ≥ 门槛（长任务）→ 不警告", () => {
+    expect(silentDeadZoneWarning({ estimatedDurationMs: 120_000 })).toBeUndefined();
   });
 
-  it("wakeAgent 关闭 + 预估时长 ≥ 门槛（长任务）→ 不警告", () => {
-    expect(
-      silentDeadZoneWarning({ wakeAgentEnabled: false, estimatedDurationMs: 120_000 }),
-    ).toBeUndefined();
-  });
-
-  it("wakeAgent 关闭 + 预估时长 ≤ 门槛（短任务）→ 警告", () => {
-    expect(
-      silentDeadZoneWarning({ wakeAgentEnabled: false, estimatedDurationMs: 60_000 }),
-    ).toBe(SILENT_DEAD_ZONE_WARNING);
-    expect(
-      silentDeadZoneWarning({ wakeAgentEnabled: false, estimatedDurationMs: 1_000 }),
-    ).toBe(SILENT_DEAD_ZONE_WARNING);
+  it("③ 预估时长 ≤ 门槛（短任务）→ 警告", () => {
+    expect(silentDeadZoneWarning({ estimatedDurationMs: 60_000 })).toBe(SILENT_DEAD_ZONE_WARNING);
+    expect(silentDeadZoneWarning({ estimatedDurationMs: 1_000 })).toBe(SILENT_DEAD_ZONE_WARNING);
   });
 
   it("显式门槛配置生效：门槛调大后中等任务也预警", () => {
     expect(
       silentDeadZoneWarning({
-        wakeAgentEnabled: false,
         estimatedDurationMs: 120_000,
         successNotifyMinDurationMs: 300_000,
       }),
@@ -70,7 +58,6 @@ describe("v0.4.13 派单时静默预警（silentDeadZoneWarning）", () => {
   it("门槛 ≤0（成功通知禁用）→ 必然静默，始终预警", () => {
     expect(
       silentDeadZoneWarning({
-        wakeAgentEnabled: false,
         estimatedDurationMs: 999_999,
         successNotifyMinDurationMs: 0,
       }),
@@ -79,7 +66,7 @@ describe("v0.4.13 派单时静默预警（silentDeadZoneWarning）", () => {
 });
 
 describe("v0.4.13 派单响应内联警告（harnessRunSilentWarning + runResponse notes）", () => {
-  it("① wakeAgent 关闭 + 后台派发 → harness_run 返回体 notes 含警告", () => {
+  it("① 后台派发 → harness_run 返回体 notes 含警告", () => {
     const warning = harnessRunSilentWarning({ wait: false });
     expect(warning).toBe(SILENT_DEAD_ZONE_WARNING);
     const body = runResponse(rec({}), false, warning);
@@ -87,18 +74,9 @@ describe("v0.4.13 派单响应内联警告（harnessRunSilentWarning + runRespon
     expect(String(body.hint)).toContain("harness_status");
   });
 
-  it("② wakeAgent 开启 → 返回体无 notes 字段", () => {
-    const warning = harnessRunSilentWarning({ wait: false, wakeAgentEnabled: true });
-    expect(warning).toBeUndefined();
-    expect(runResponse(rec({}), false, warning)).not.toHaveProperty("notes");
-    expect(runResponse(rec({}), false)).not.toHaveProperty("notes");
-  });
-
   it("wait=true 同步等待无死区 → 不预警", () => {
     expect(harnessRunSilentWarning({ wait: true })).toBeUndefined();
-    expect(
-      harnessRunSilentWarning({ wait: true, wakeAgentEnabled: false, estimatedDurationMs: 1 }),
-    ).toBeUndefined();
+    expect(harnessRunSilentWarning({ wait: true, estimatedDurationMs: 1 })).toBeUndefined();
   });
 
   it("wait 模式返回体同样支持 notes（成功响应可携带警告）", () => {

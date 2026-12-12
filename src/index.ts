@@ -12,8 +12,9 @@
  * 4. 钩子接线——message_sending（v0.4 状态行）/ agent_turn_prepare（v0.4.1 回合任务注入）/
  *    before·after_tool_call（v0.4.2 派发自动登记 + v0.4.5 agent-ops 日志）/
  *    subagent_spawned·progress·ended（v0.5-phase1 官方子代理观测投影，T1.2/T1.4/T1.5）。
- * 5. 常驻组件启停——HealthWatchdog / doctor-schedule / daily-report / WAL checkpoint /
- *    lost-sweep / 观测采样器 / 事件保留等 7 类定时器统一走 stopAllTimers 收口（v0.4.11 防重入）。
+ * 5. 常驻组件启停——doctor-schedule / daily-report / WAL checkpoint /
+ *    lost-sweep / 事件保留等 5 类定时器统一走 stopAllTimers 收口（v0.4.11 防重入；
+ *    v0.5-phase3 起 watchdog/观测采样器/启动自检已退役）。
  *
  * 定位：官方插件面（Agent Harness / CLI backend / Tool / Channel·Provider）是会话级接入；
  * 本插件是任务级编排层——助手指挥 harness 干活，台账/路由/告警为本插件自有实现。
@@ -57,7 +58,6 @@ import { switchDefaultModel, syncAdapterModels, syncDshPatch, switchDshDefaultMo
 import { mountAdapterKnowledge } from "./assistant/mount.js";
 import { appendStatusLine, buildStatusLine, processAlive, reconcileAutoSection } from "./observability/statusline.js";
 import { buildTurnContext } from "./assistant/turnprepare.js";
-import { MetricsSampler } from "./observability/metrics.js";
 import {
   registerDispatch,
   bindTaskId,
@@ -80,15 +80,10 @@ import {
 } from "./runner/resilience.js";
 import { probeAllAdapters, probeAvailability } from "./lifecycle/health.js";
 import { renderDoctorReport, runDoctor } from "./lifecycle/doctor.js";
-import { HealthWatchdog } from "./lifecycle/watchdog.js";
 import { createOfficialCollector, type OfficialCollector } from "./observability/official-collector.js";
 import { runOnboarding } from "./lifecycle/onboarding.js";
-import { startupVersionCheck, type HostVersionApi } from "./observability/selfcheck.js";
 
-/** v0.4.1 进程内观测采样器（模块级单例，register 时启动） */
-const metricsSampler = new MetricsSampler();
 let cleanupTimer: NodeJS.Timeout | null = null;
-let metricsSaveTimer: NodeJS.Timeout | null = null;
 let checkpointTimer: NodeJS.Timeout | null = null;
 /** v0.4.8 running 残留定时清扫（启动 + 每小时） */
 let lostSweepTimer: NodeJS.Timeout | null = null;
@@ -96,29 +91,20 @@ let lostSweepTimer: NodeJS.Timeout | null = null;
 let doctorScheduleTimer: NodeJS.Timeout | null = null;
 /** v0.4.8 台账日报定时器（每分钟 tick，到点执行） */
 let dailyReportTimer: NodeJS.Timeout | null = null;
-/** v0.4.11 watchdog 提升为模块级：插件 reload 不经 gateway_stop，闭包局部引用重建后旧实例失控 */
-let watchdog: HealthWatchdog | null = null;
 /** v0.4.2 自动登记：toolCallId → 预登记条目 key（before/after 钩子串联） */
 const autoRegMap = new Map<string, string>();
 /** v0.5-phase1 官方子代理采集器（register 时重建，gateway_stop 无需清理——纯 hook 无定时器） */
 let officialCollector: OfficialCollector | null = null;
 
 /**
- * v0.4.11 统一定时器收口：停 watchdog + 全部周期 timer（每类均有 null 守卫，幂等可重复调用）。
+ * v0.4.11 统一定时器收口：停全部周期 timer（每类均有 null 守卫，幂等可重复调用）。
  * register 重载入口先调一次防多实例并行累积；gateway_stop 复用同一收口。
  */
 function stopAllTimers(): void {
-  try {
-    watchdog?.stop();
-    watchdog = null;
-  } catch {
-    // fail-open：清理失败不影响其余定时器与主功能
-  }
-  for (const t of [cleanupTimer, metricsSaveTimer, checkpointTimer, lostSweepTimer, doctorScheduleTimer, dailyReportTimer]) {
+  for (const t of [cleanupTimer, checkpointTimer, lostSweepTimer, doctorScheduleTimer, dailyReportTimer]) {
     if (t) clearInterval(t);
   }
   cleanupTimer = null;
-  metricsSaveTimer = null;
   checkpointTimer = null;
   lostSweepTimer = null;
   doctorScheduleTimer = null;
@@ -222,7 +208,6 @@ const toolEntry = defineToolPlugin({
       MAX_CHANGES,
       paramDictFile,
       openLedger,
-      metricsSampler,
       aliveRunningTaskIds,
       autoRegMap,
     };
@@ -245,18 +230,15 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
     "Register, configure, delegate and monitor coding-agent harnesses (OpenCode, Claude Code, Codex CLI, ...) from OpenClaw.",
   configSchema: buildJsonPluginConfigSchema(configSchema as unknown as Record<string, unknown>),
   register(api) {
-    // v0.4.11 防重入清理：插件 reload 不触发 gateway_stop，先收口上一实例的全部定时器/watchdog，
-    // 否则 HealthWatchdog/doctor-schedule/dailyReport 等多实例并行累积（task_event 6 倍速佐证）
+    // v0.4.11 防重入清理：插件 reload 不触发 gateway_stop，先收口上一实例的全部定时器，
+    // 否则 doctor-schedule/dailyReport 等多实例并行累积（task_event 6 倍速佐证）
     stopAllTimers();
     toolEntry.register(api);
     const cfg = (api.pluginConfig ?? {}) as BridgeConfig & {
       statusLineEnabled?: boolean;
       taskboardFile?: string;
       turnPrepareEnabled?: boolean;
-      metricsEnabled?: boolean;
       eventRetentionDays?: number;
-      /** v0.4.10 观测采样器开关（默认 false，不配置则采样器完全不启动） */
-      sampler?: { enabled?: boolean; archiveDays?: number };
       /** v0.4.13 首次加载有感引导开关（默认 false） */
       firstRun?: { onboarding?: boolean };
     };
@@ -317,38 +299,6 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
           return;
         }
       });
-    }
-
-    // v0.4.10 观测采样器：默认关闭（不配置 sampler 则完全不启动）；
-    // sampler.enabled 开启后内存/事件循环延迟每分钟采样，环形缓冲 24h，并每小时落盘 + 按天归档
-    if (cfg.sampler?.enabled === true) {
-      try {
-        metricsSampler.start();
-        // v0.4.2 落盘：启动恢复 + 每小时持久化，网关重启观测数据不断档
-        const metricsFile = path.join(dataDir, "metrics.json");
-        metricsSampler.loadFromDisk(metricsFile);
-        if (metricsSaveTimer) clearInterval(metricsSaveTimer);
-        metricsSaveTimer = setInterval(() => {
-          try {
-            metricsSampler.saveToDisk(metricsFile);
-            // v0.4.10 每小时落盘时顺带按天归档 + 清理过期归档（失败不影响落盘）
-            try {
-              metricsSampler.archiveToDisk(
-                metricsFile,
-                path.join(dataDir, "metrics-archive"),
-                cfg.sampler?.archiveDays ?? 30,
-              );
-            } catch {
-              // 归档失败不影响落盘
-            }
-          } catch {
-            // 落盘失败不影响采样
-          }
-        }, 3600_000);
-        metricsSaveTimer.unref?.();
-      } catch {
-        // 采样器启动失败不影响插件主功能
-      }
     }
 
     // v0.4.2 自动登记：harness_run 派发自动写 taskboard「🤖 自动登记」段，治承诺悬空
@@ -489,21 +439,6 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
       }
     }
 
-    // v0.4.3 宿主版本感知 + 升级自检（异步，不阻塞注册）
-    try {
-      void startupVersionCheck({
-        cfg,
-        ledger: openLedger(cfg),
-        hooks: [...activeHooks],
-        dataDir,
-        api: api as unknown as HostVersionApi,
-      }).catch(() => {
-        // 自检失败不影响主功能
-      });
-    } catch {
-      // ignore
-    }
-
     // v0.4.13 首次加载有感引导（异步 fire-and-forget，不阻塞加载、失败不影响主功能）
     if (cfg.firstRun?.onboarding === true) {
       try {
@@ -512,21 +447,6 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
         });
       } catch {
         // ignore
-      }
-    }
-
-    // v0.4.3 定时探活 + 状态变化告警（默认开启，间隔 5 分钟）
-    if (cfg.healthWatchdog?.enabled !== false) {
-      try {
-        watchdog = new HealthWatchdog({
-          cfg,
-          intervalMs: cfg.healthWatchdog?.intervalMs ?? 300_000,
-          ledger: openLedger(cfg),
-          notifyCommand: cfg.notifyCommand,
-        });
-        watchdog.start();
-      } catch {
-        // 探活启动失败不影响主功能
       }
     }
 
@@ -612,25 +532,9 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
     checkpointTimer = setInterval(checkpoint, 3600_000);
     checkpointTimer.unref?.();
 
-    // 网关停止时释放采样器与定时器（v0.4.2：停止前 flush 观测数据）
-    // v0.4.11 定时器/watchdog 收口统一走 stopAllTimers()（与 register 重载入口共用）
+    // 网关停止时释放定时器（v0.4.11 收口统一走 stopAllTimers()，与 register 重载入口共用）
     api.on("gateway_stop", async () => {
-      // v0.4.10 采样器关闭时安全跳过（未启动即无数据可 flush）；flush 需 dataDir，保留在此处
-      if (cfg.sampler?.enabled === true) {
-        try {
-          metricsSampler.saveToDisk(path.join(dataDir, "metrics.json"));
-        } catch {
-          // ignore
-        }
-      }
       stopAllTimers();
-      if (cfg.sampler?.enabled === true) {
-        try {
-          metricsSampler.stop();
-        } catch {
-          // ignore
-        }
-      }
     });
   },
 });
