@@ -380,6 +380,7 @@ export const CONFIG_KEY_TABLE: ConfigKeyInfo[] = [
   { key: "dailyReport.hour", defaultValue: "21", description: "日报推送时刻（Asia/Shanghai 小时）", get: (c) => c.dailyReport?.hour },
   { key: "healthWatchdog.enabled", defaultValue: "true", description: "定时探活开关", get: (c) => c.healthWatchdog?.enabled },
   { key: "healthWatchdog.intervalMs", defaultValue: "300000", description: "探活间隔毫秒", get: (c) => c.healthWatchdog?.intervalMs },
+  { key: "routing.mode", defaultValue: "guided（未配置时）", description: "v0.5-phase2 回合路由注入模式（guided=无任务回合注入委派路由提示；manual=现状零注入）", get: (c) => c.routing?.mode },
   { key: "routing.retryAttempts", defaultValue: "1（配置了 routing 段时；未配置段=0 不重试）", description: "失败后同 harness 自动重试次数", get: (c) => c.routing?.retryAttempts },
   { key: "routing.default", defaultValue: "(none)", description: "默认 harness 兜底", get: (c) => c.routing?.default },
   { key: "routing.rules", defaultValue: "(none — 按 capabilities 路由)", description: "taskType → harness 路由规则", get: (c) => c.routing?.rules },

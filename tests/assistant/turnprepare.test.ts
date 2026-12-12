@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { buildTurnContext } from "../../src/assistant/turnprepare.js";
+import { buildTurnContext, buildRoutingPrompt } from "../../src/assistant/turnprepare.js";
 import { openLedgerAt, closeAllLedgers } from "../../src/core/ledger.js";
 
 const dirs: string[] = [];
@@ -32,9 +32,9 @@ function tmpSources() {
 }
 
 describe("buildTurnContext", () => {
-  it("无任务返回 undefined（零注入）", () => {
+  it("manual 模式无任务返回 undefined（零注入；v0.5-phase2 起默认 guided 注入路由提示）", () => {
     const { sources } = tmpSources();
-    expect(buildTurnContext(sources)).toBeUndefined();
+    expect(buildTurnContext({ ...sources, routingMode: "manual" })).toBeUndefined();
   });
 
   it("台账 running 任务注入清单", async () => {
@@ -82,5 +82,71 @@ describe("buildTurnContext", () => {
     expect(ctx).toContain("共 7 个");
     expect(ctx).toContain("- 任务3");
     expect(ctx).not.toContain("- 任务4");
+  });
+});
+
+describe("buildTurnContext 路由注入（v0.5-phase2 RFC T2.1 guided 默认化）", () => {
+  it("guided（默认/未配置）：无任务回合注入路由提示", () => {
+    const { sources } = tmpSources();
+    // 未配置 routingMode = guided 默认
+    const ctxDefault = buildTurnContext(sources);
+    expect(ctxDefault).toBeDefined();
+    expect(ctxDefault).toContain("委派路由指引");
+    expect(ctxDefault).toContain('agentId="opencode"');
+    expect(ctxDefault).toContain('harness="dsh"');
+    expect(ctxDefault).toContain("harness_status");
+    // 显式 guided 同样注入
+    const ctxExplicit = buildTurnContext({ ...sources, routingMode: "guided" });
+    expect(ctxExplicit).toContain("委派路由指引");
+  });
+
+  it("guided 路由提示控制在几百字符内（上下文膨胀约束）", () => {
+    const prompt = buildRoutingPrompt();
+    expect(prompt.length).toBeGreaterThan(50);
+    expect(prompt.length).toBeLessThanOrEqual(500);
+  });
+
+  it("guided：有任务回合清单优先（注入清单且不含路由提示）", async () => {
+    const { sources } = tmpSources();
+    const ledger = openLedgerAt(sources.ledgerDbPath!);
+    const child = spawn("sleep", ["5"]);
+    ledger.append({
+      id: "hb_test_tp_guided1",
+      harness: "dsh",
+      prompt: "采集数据",
+      status: "running",
+      transport: "stdio-rpc",
+      startedAt: new Date().toISOString(),
+      pid: child.pid,
+    });
+    const ctx = buildTurnContext({ ...sources, routingMode: "guided" });
+    expect(ctx).toBeDefined();
+    expect(ctx).toContain("后台任务 1 个");
+    expect(ctx).toContain("dsh·");
+    expect(ctx).not.toContain("委派路由指引");
+    child.kill("SIGKILL");
+  });
+
+  it("manual：无任务回合零注入（现状不变）", () => {
+    const { sources } = tmpSources();
+    expect(buildTurnContext({ ...sources, routingMode: "manual" })).toBeUndefined();
+  });
+
+  it("manual：有任务回合仍注入清单", async () => {
+    const { sources } = tmpSources();
+    const ledger = openLedgerAt(sources.ledgerDbPath!);
+    const child = spawn("sleep", ["5"]);
+    ledger.append({
+      id: "hb_test_tp_manual1",
+      harness: "opencode",
+      prompt: "修复登录bug",
+      status: "running",
+      transport: "cli",
+      startedAt: new Date().toISOString(),
+      pid: child.pid,
+    });
+    const ctx = buildTurnContext({ ...sources, routingMode: "manual" });
+    expect(ctx).toContain("后台任务 1 个");
+    child.kill("SIGKILL");
   });
 });

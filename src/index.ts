@@ -316,6 +316,8 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
             ledgerDbPath,
             ledgerLegacyFile,
             taskboardFile: cfg.taskboardFile,
+            // v0.5-phase2（RFC T2.1）：guided（默认）无任务回合注入委派路由提示
+            routingMode: cfg.routing?.mode,
           });
           return ctx ? { appendContext: ctx } : undefined;
         } catch (err) {

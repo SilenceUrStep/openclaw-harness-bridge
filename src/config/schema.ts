@@ -133,6 +133,12 @@ const configSchema = Type.Object({
   ),
   routing: Type.Optional(
     Type.Object({
+      mode: Type.Optional(
+        Type.Union([Type.Literal("manual"), Type.Literal("guided")], {
+          description:
+            "v0.5-phase2 回合路由注入模式，默认 guided：guided 在无后台任务回合注入简短委派路由提示（编码→官方 ACP / 杂活→dsh / 纯推理→native），有任务回合注入任务清单（清单优先）；manual 维持现状（无任务零注入）",
+        }),
+      ),
       default: Type.Optional(
         Type.String({ description: "v0.4.3 默认 harness（未显式指定且 taskType 无匹配时使用）" }),
       ),
