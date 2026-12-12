@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { Ledger } from "../../src/core/ledger.js";
 import {
+  buildResultSummary,
   createOfficialCollector,
   hashSessionKey,
   isFailureOutcome,
@@ -395,5 +396,84 @@ describe("official-collector lifecycle 流结算（v0.5-phase1-fix：ACP run 终
     expect(rec?.finishedAt).toBe("2026-12-12T00:01:00.000Z");
     const ev = ledger.getEvents("official:spawn-r8").find((e) => e.type === "official_ended");
     expect(ev?.payload).toMatchObject({ viaLifecycle: true, reason: "lifecycle-stream" });
+  });
+});
+
+describe("official-collector task.result 消息回传（v0.5-comm P0）", () => {
+  it("终态结算自动写 task.result：corrId=runId、to_agent=requester、payload 引用+摘要", () => {
+    const c = buildCollector({ mailbox: () => ledger.mailbox() });
+    c.onSpawned({ runId: "r9", childSessionKey: "subagent:main:i9", agentId: "main", label: "评测任务" }, "sess-requester-1");
+    nowMs += 30_000;
+    c.onEnded({ targetSessionKey: "subagent:main:i9", runId: "r9", outcome: "ok", endedAt: nowMs });
+    const msgs = ledger.mailbox().fetch({ corrId: "r9" });
+    expect(msgs).toHaveLength(1);
+    const msg = msgs[0];
+    expect(msg.type).toBe("task.result");
+    expect(msg.msgId).toBe("m:official:r9:result");
+    expect(msg.corrId).toBe("r9");
+    expect(msg.fromAgent).toBe("subagent:main:i9");
+    expect(msg.toAgent).toBe("sess-requester-1");
+    expect(msg.status).toBe("queued");
+    expect(msg.ts).toBe(nowMs);
+    expect(msg.payload).toMatchObject({
+      taskId: "official:r9",
+      status: "success",
+      outcome: "ok",
+      durationMs: 30_000,
+      summary: "完成：评测任务",
+    });
+    expect((msg.payload as { alerted?: boolean }).alerted).toBeUndefined();
+  });
+
+  it("双路结算幂等：progress.ended + subagent_ended 只落一条 task.result（msgId 去重）", () => {
+    const c = buildCollector({ mailbox: () => ledger.mailbox() });
+    c.onSpawned({ runId: "r10", childSessionKey: "subagent:main:j10" });
+    nowMs += 10_000;
+    c.onProgress({ phase: "ended", runId: "r10", childSessionKey: "subagent:main:j10", outcome: "error", error: "boom" });
+    c.onEnded({ targetSessionKey: "subagent:main:j10", runId: "r10", outcome: "error", error: "boom", endedAt: nowMs + 500 });
+    const msgs = ledger.mailbox().fetch({ corrId: "r10", type: "task.result" });
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].payload).toMatchObject({ outcome: "error", summary: "boom" });
+  });
+
+  it("失败终态：task.result 带 alerted 标记且告警只发一条（不重复告警并轨）", () => {
+    const c = buildCollector({ mailbox: () => ledger.mailbox() });
+    c.onSpawned({ runId: "r11", childSessionKey: "subagent:main:k11" });
+    nowMs += 5_000;
+    c.onEnded({ targetSessionKey: "subagent:main:k11", runId: "r11", outcome: "timeout", endedAt: nowMs });
+    c.onEnded({ targetSessionKey: "subagent:main:k11", runId: "r11", outcome: "timeout", endedAt: nowMs + 1 });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.opts?.alert).toBe("official_task_failed");
+    const msgs = ledger.mailbox().fetch({ corrId: "r11", type: "task.result" });
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].payload).toMatchObject({ status: "timeout", outcome: "timeout", alerted: true });
+  });
+
+  it("信箱未接线（enabled=false）：只落台账不写消息，不抛错", () => {
+    const c = buildCollector({ mailbox: undefined });
+    c.onSpawned({ runId: "r12", childSessionKey: "subagent:main:l12" });
+    nowMs += 5_000;
+    expect(() =>
+      c.onEnded({ targetSessionKey: "subagent:main:l12", runId: "r12", outcome: "ok", endedAt: nowMs }),
+    ).not.toThrow();
+    expect(ledger.getById("official:r12")?.status).toBe("success");
+    expect(ledger.mailbox().fetch({})).toHaveLength(0);
+  });
+
+  it("信箱写入失败 fail-open：结算主流程不受影响", () => {
+    const c = buildCollector({ mailbox: () => undefined });
+    c.onSpawned({ runId: "r13", childSessionKey: "subagent:main:m13" });
+    nowMs += 5_000;
+    expect(() =>
+      c.onEnded({ targetSessionKey: "subagent:main:m13", runId: "r13", outcome: "ok", endedAt: nowMs }),
+    ).not.toThrow();
+    expect(ledger.getById("official:r13")?.status).toBe("success");
+  });
+
+  it("buildResultSummary：error 截断 300 字符，无 error 用 label，双缺兜底", () => {
+    expect(buildResultSummary("boom")).toBe("boom");
+    expect(buildResultSummary("x".repeat(301))).toBe(`${"x".repeat(300)}…`);
+    expect(buildResultSummary(undefined, "长任务")).toBe("完成：长任务");
+    expect(buildResultSummary()).toBe("任务结束");
   });
 });

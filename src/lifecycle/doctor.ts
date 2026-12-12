@@ -341,6 +341,8 @@ export const CONFIG_KEY_TABLE: ConfigKeyInfo[] = [
   { key: "doctorSchedule.hour", defaultValue: "8", description: "v0.4.8 体检时刻（Asia/Shanghai 小时）", get: (c) => c.doctorSchedule?.hour },
   { key: "hostVersionOverride", defaultValue: "(none — 特性检测自动探测)", description: "v0.4.8 宿主版本覆盖（旧宿主无版本 API 时直接采用该值）", get: (c) => c.hostVersionOverride },
   { key: "firstRun.onboarding", defaultValue: "false", description: "v0.4.13 首次加载有感引导开关（开启后首次加载探测 harness，全不可用经 notifyCommand 推 Quick Start 指引，仅一次）", get: (c) => c.firstRun?.onboarding },
+  { key: "mailbox.enabled", defaultValue: "true", description: "v0.5-comm 消息信箱开关（官方子代理终态写 task.result / 相位写 task.progress 落 message 表 + mailbox_fetch 消费 + 状态行聚合；false 关闭）", get: (c) => c.mailbox?.enabled },
+  { key: "mailbox.ttlMs", defaultValue: "604800000（7 天）", description: "v0.5-comm 消息 TTL 毫秒：超时未消费标 expired，expired/acked 行按 eventRetentionDays 二次物理清除", get: (c) => c.mailbox?.ttlMs },
 ];
 
 export function checkConfigHealth(cfg: BridgeConfig): DoctorCheck {

@@ -189,6 +189,8 @@ export interface BridgeConfig {
   eventRetentionDays?: number;
   /** v0.5-phase1 观测投影开关（默认开启）：官方子代理/ACP run 投影进台账/状态行/告警/日报 */
   observe?: { officialSubagents?: boolean };
+  /** v0.5-comm 消息信箱（默认开启）：task.result/task.progress 落 ledger 同库 message 表，pull-only 消费 + TTL 清理 */
+  mailbox?: { enabled?: boolean; ttlMs?: number };
 }
 
 export function expandHome(p: string): string {

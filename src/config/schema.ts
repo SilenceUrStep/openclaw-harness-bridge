@@ -163,6 +163,22 @@ const configSchema = Type.Object({
       ),
     }),
   ),
+  mailbox: Type.Optional(
+    Type.Object({
+      enabled: Type.Optional(
+        Type.Boolean({
+          description:
+            "v0.5-comm 消息信箱开关（默认 true）：官方子代理终态写 task.result / 相位写 task.progress 落 ledger 同库 message 表，mailbox_fetch 工具 pull-only 消费，状态行聚合最新 progress；false 关闭写入与消费",
+        }),
+      ),
+      ttlMs: Type.Optional(
+        Type.Number({
+          description:
+            "v0.5-comm 消息 TTL 毫秒（默认 604800000=7 天）：超时未消费消息清理时标 expired，expired/acked 行按 eventRetentionDays（默认 30 天）二次物理清除",
+        }),
+      ),
+    }),
+  ),
 });
 
 

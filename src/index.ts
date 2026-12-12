@@ -398,6 +398,9 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
         officialCollector = createOfficialCollector({
           ledger: () => openLedger(cfg),
           notifyCommand: cfg.notifyCommand,
+          // v0.5-comm：消息信箱接线（task.result/task.progress 落同库 message 表；enabled=false 不写）
+          mailbox: cfg.mailbox?.enabled === false ? undefined : () => openLedger(cfg).mailbox(),
+          messageTtlMs: cfg.mailbox?.ttlMs,
         });
         api.on("subagent_spawned", async (event, ctx) => {
           officialCollector?.onSpawned(event, ctx?.requesterSessionKey);
@@ -491,6 +494,21 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
           }
         } catch {
           // 清理失败不影响主流程
+        }
+        // v0.5-comm（P0）message 表 TTL 清理：挂同一清理钩子——超 mailbox.ttlMs（默认 7 天）的
+        // 未终态消息标 expired，expired/acked 行按同一 retentionDays 二次物理清除
+        if (cfg.mailbox?.enabled !== false) {
+          try {
+            const r = openLedger(cfg).mailbox().cleanup(Date.now(), {
+              defaultTtlMs: cfg.mailbox?.ttlMs,
+              retentionDays,
+            });
+            if (r.expired > 0 || r.deleted > 0) {
+              console.log(`[harness-bridge] message 清理：过期 ${r.expired} 条 / 物理删除 ${r.deleted} 条`);
+            }
+          } catch {
+            // 信箱清理失败不影响主流程
+          }
         }
       };
       cleanup();
