@@ -35,9 +35,10 @@ function tmpLedger(): Ledger {
 
 describe("resolveTaskTimeout（v0.4.4 taskType 感知默认超时）", () => {
   it("显式 timeoutMs 最优先 → explicit", () => {
-    expect(
-      resolveTaskTimeout({ explicitTimeoutMs: 1234, taskType: "coding", isHttp: true }),
-    ).toEqual({ timeoutMs: 1234, source: "explicit" });
+    expect(resolveTaskTimeout({ explicitTimeoutMs: 1234, taskType: "coding" })).toEqual({
+      timeoutMs: 1234,
+      source: "explicit",
+    });
   });
 
   it("taskType 显式配置（defaultTimeoutByTaskType）覆盖内置默认 → taskType_default", () => {
@@ -45,19 +46,8 @@ describe("resolveTaskTimeout（v0.4.4 taskType 感知默认超时）", () => {
       resolveTaskTimeout({
         taskType: "coding",
         defaultTimeoutByTaskType: { coding: 5_400_000 },
-        maxDurationMs: 7_200_000,
-        isHttp: true,
       }),
     ).toEqual({ timeoutMs: 5_400_000, source: "taskType_default" });
-  });
-
-  it("http 全局兜底配置（timeouts.maxDurationMs）压过内置 taskType 默认（v0.4.3 兼容）", () => {
-    expect(
-      resolveTaskTimeout({ taskType: "coding", maxDurationMs: 7_200_000, isHttp: true }),
-    ).toEqual({ timeoutMs: 7_200_000, source: "global_default" });
-    expect(
-      resolveTaskTimeout({ taskType: "general", maxDurationMs: 7_200_000, isHttp: true }),
-    ).toEqual({ timeoutMs: 7_200_000, source: "global_default" });
   });
 
   it("内置 taskType 默认：coding 45min，general/analysis/search 10min", () => {
@@ -92,12 +82,6 @@ describe("resolveTaskTimeout（v0.4.4 taskType 感知默认超时）", () => {
       timeoutMs: 600_000,
       source: "global_default",
     });
-  });
-
-  it("非 http 任务不吃 timeouts.maxDurationMs 分支", () => {
-    expect(
-      resolveTaskTimeout({ taskType: "general", maxDurationMs: 7_200_000, isHttp: false }),
-    ).toEqual({ timeoutMs: 600_000, source: "taskType_default" });
   });
 });
 

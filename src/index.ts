@@ -51,16 +51,7 @@ import {
   resolveWorkspace,
   runTask,
 } from "./runner/runner.js";
-import { runHttpTask } from "./runner/runner-http.js";
 import { runDshTask } from "./runner/runner-dsh.js";
-import { describePermission, fetchPendingPermissions, replyPermission } from "./runner/permission.js";
-import {
-  cliFallbackOf,
-  probeHttpHealth,
-  resolveTransport,
-  type HttpTransport,
-  type StdioRpcTransport,
-} from "./core/transport.js";
 import { loadParamDict } from "./core/params.js";
 import { switchDefaultModel, syncAdapterModels, syncDshPatch, switchDshDefaultModel } from "./assistant/sync.js";
 import { mountAdapterKnowledge } from "./assistant/mount.js";

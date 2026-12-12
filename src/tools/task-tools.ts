@@ -5,7 +5,6 @@
  */
 import { getAdapter, listAdapters } from "../core/adapters.js";
 import { openLedgerAt, type Ledger, type TaskRecord } from "../core/ledger.js";
-import { runHttpTask } from "../runner/runner-http.js";
 import { runDshTask } from "../runner/runner-dsh.js";
 import { describePermission, fetchPendingPermissions, replyPermission } from "../runner/permission.js";
 import { wakeAgent } from "../assistant/wake-agent.js";
@@ -22,7 +21,7 @@ import { WorktreeDecision, planWorktree, createWorktree } from "../runner/worktr
 import { DispatchMeta, DispatchResult } from "../runner/resilience.js";
 import path from "node:path";
 import { mkdirSync } from "node:fs";
-import { resolveTransport, StdioRpcTransport, HttpTransport, probeHttpHealth, cliFallbackOf } from "../core/transport.js";
+import { resolveTransport, StdioRpcTransport, type HttpTransport } from "../core/transport.js";
 import { runTask, fillTemplate, extractSessionId, formatTaskLine, resolveTaskTimeout } from "../runner/runner.js";
 import { spawnSync } from "node:child_process";
 import { OrchestrationOutcome, orchestrate } from "../runner/resilience.js";
@@ -156,8 +155,6 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
                   taskType: params.taskType,
                   defaultTimeoutMs: cfg.defaultTimeoutMs,
                   defaultTimeoutByTaskType: cfg.defaultTimeoutByTaskType,
-                  maxDurationMs: cfg.timeouts?.maxDurationMs,
-                  isHttp: false,
                 }).timeoutMs,
                 resumeSessionId: cliResumeSessionId,
                 retryResumeSessionId: forkFromSessionId,
@@ -194,14 +191,22 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
               const adapter = harnessId === route.harness ? target : adapters.find((a) => a.id === harnessId);
               if (!adapter) return { ok: false, error: `路由目标 harness 未注册: ${harnessId}` };
               const transport = resolveTransport(adapter);
-              // v0.4.4 统一超时解析：显式 > taskType 显式配置 > http 全局兜底 > 内置 taskType 默认 > 全局默认
+              // v0.5-phase3（RFC T3.1）http runner 退役：http transport adapter 不再可执行，
+              // opencode 编码任务走官方 ACP（delegate.backend=official-acp，默认薄壳直派）。
+              if (transport.kind === "http") {
+                return {
+                  ok: false,
+                  fatal: true,
+                  error:
+                    "http transport 已于 v0.5 阶段3 退役（http runner 删除）：opencode 请走官方 ACP 派发（delegate.backend=official-acp，默认），或将 adapter transport 改为 cli/stdio-rpc",
+                };
+              }
+              // v0.4.4 统一超时解析：显式 > taskType 显式配置 > 内置 taskType 默认 > 全局默认
               const resolved = resolveTaskTimeout({
                 explicitTimeoutMs: params.timeoutMs,
                 taskType: params.taskType,
                 defaultTimeoutMs: cfg.defaultTimeoutMs,
                 defaultTimeoutByTaskType: cfg.defaultTimeoutByTaskType,
-                maxDurationMs: cfg.timeouts?.maxDurationMs,
-                isHttp: transport.kind === "http",
               });
               const timeoutMs = resolved.timeoutMs;
               const trackResolved = (rec: TaskRecord): TaskRecord => {
@@ -262,33 +267,6 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
                   }) as StdioRpcTransport,
                   dshHome: path.join(dataDir, "dsh-home"),
                   sessionCheckMaxRetries: cfg.timeouts?.sessionCheckMaxRetries,
-                });
-                return { ok: true, rec: trackResolved(rec) };
-              }
-              if (transport.kind === "http") {
-                const ht = transport.config as HttpTransport;
-                const probe = await probeHttpHealth(ht, { cwd: ws.cwd });
-                if (!probe.ok && cliFallbackOf(adapter)) {
-                  const rec = runTask({ ...runCommon, resumeSessionId: cliResumeSessionId });
-                  ledger.append({ ...rec, transport: "cli", fallbackUsed: true });
-                  return { ok: true, rec: { ...rec, transport: "cli", fallbackUsed: true } };
-                }
-                if (!probe.ok) {
-                  return {
-                    ok: false,
-                    error: `http 探活失败: ${probe.error ?? `HTTP ${probe.status}`}，adapter 未配置 fallback，任务未执行`,
-                  };
-                }
-                const rec = await runHttpTask({
-                  ...runCommon,
-                  transport: ht,
-                  resumeSessionId: cliResumeSessionId,
-                  forkFromSessionId: meta.isInitial ? forkFromSessionId : undefined,
-                  maxDurationMs: timeoutMs,
-                  idleTimeoutMs: cfg.timeouts?.idleTimeoutMs,
-                  sessionCheckMaxRetries: cfg.timeouts?.sessionCheckMaxRetries,
-                  // v0.4.12 权限 ask 人工批准通道：探测/告警/超时守护经 runner-http 循环节拍执行
-                  permissionAsk: cfg.permissionAsk,
                 });
                 return { ok: true, rec: trackResolved(rec) };
               }
