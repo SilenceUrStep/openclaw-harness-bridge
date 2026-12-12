@@ -7,6 +7,7 @@ import {
   createOfficialCollector,
   hashSessionKey,
   isFailureOutcome,
+  lifecycleToOutcome,
   mapOutcomeToStatus,
   officialTaskId,
   type OfficialCollectorDeps,
@@ -234,5 +235,165 @@ describe("official-collector hook 采集", () => {
     expect(c.pendingCount()).toBe(1);
     c.reset();
     expect(c.pendingCount()).toBe(0);
+  });
+});
+
+describe("official-collector lifecycle 流结算（v0.5-phase1-fix：ACP run 终态兜底）", () => {
+  const SK = "agent:main:acp:5764fac6-98db-42b1-bdf0-68231e238e30";
+
+  it("lifecycleToOutcome：终态证据 → 官方 outcome 枚举", () => {
+    expect(lifecycleToOutcome({ phase: "end", stopReason: "end_turn" })).toBe("ok");
+    expect(lifecycleToOutcome({ phase: "end", aborted: true, stopReason: "aborted" })).toBe("cancelled");
+    expect(lifecycleToOutcome({ phase: "end", error: "AbortError", stopReason: "stop" })).toBe("error");
+    expect(lifecycleToOutcome({ phase: "end" })).toBe("unknown");
+    expect(lifecycleToOutcome(undefined)).toBe("unknown");
+    // ACP 子 run 成功终态实测形状：无 stopReason，terminalReply + executionSettled
+    expect(lifecycleToOutcome({
+      phase: "end",
+      endedAt: 1,
+      terminalReply: { disposition: "visible", text: "就绪" },
+      executionSettled: true,
+    })).toBe("ok");
+    // terminalReply 无 executionSettled：不算终态证据
+    expect(lifecycleToOutcome({ phase: "end", terminalReply: { disposition: "visible", text: "就绪" } })).toBe("unknown");
+    // 超时终态：timeoutPhase / stopReason=timeout（宿主 emitTerminalPhase 对 timeout run 附加）优先于 error
+    expect(lifecycleToOutcome({ phase: "end", timeoutPhase: "provider", error: "prompt timed out" })).toBe("timeout");
+    expect(lifecycleToOutcome({ phase: "end", stopReason: "timeout", error: "run timed out" })).toBe("timeout");
+  });
+
+  it("lifecycle end（stopReason）→ success + viaLifecycle 事件；与官方 hook 双路幂等", () => {
+    const c = buildCollector();
+    // ACP 实况：progress.started 回填 spawn（无 subagent_spawned），lifecycle 流送终态
+    c.onProgress({ phase: "started", runId: "spawn-r1", childSessionKey: "agent:main:acp:aaa" });
+    nowMs += 3_000;
+    c.onLifecycleEvent({
+      runId: "agent-run-1", // 子会话 agent run id ≠ spawn runId
+      stream: "lifecycle",
+      sessionKey: "agent:main:acp:aaa",
+      data: { phase: "end", startedAt: nowMs - 3_000, endedAt: nowMs, stopReason: "end_turn", executionSettled: true },
+    });
+    const rec = ledger.getById("official:spawn-r1");
+    expect(rec?.status).toBe("success");
+    expect(rec?.finishedAt).toBe("2026-12-12T00:00:03.000Z");
+    const ev = ledger.getEvents("official:spawn-r1").find((e) => e.type === "official_ended");
+    expect(ev?.payload).toMatchObject({ outcome: "ok", viaLifecycle: true, childSessionKey: "agent:main:acp:aaa" });
+    expect(alerts).toHaveLength(0);
+    expect(c.pendingCount()).toBe(0);
+    // 官方 subagent_ended 迟到：双路幂等，终态不被回退
+    c.onEnded({ targetSessionKey: "agent:main:acp:aaa", runId: "spawn-r1", outcome: "ok", endedAt: nowMs + 100 });
+    expect(ledger.getById("official:spawn-r1")?.status).toBe("success");
+    expect(alerts).toHaveLength(0);
+  });
+
+  it("lifecycle end（error/aborted）→ failed/cancelled + 告警一次", () => {
+    const c = buildCollector();
+    c.onProgress({ phase: "started", runId: "spawn-e1", childSessionKey: "agent:main:acp:e1" });
+    c.onLifecycleEvent({
+      stream: "lifecycle",
+      sessionKey: "agent:main:acp:e1",
+      data: { phase: "end", endedAt: nowMs + 500, aborted: true },
+    });
+    expect(ledger.getById("official:spawn-e1")?.status).toBe("cancelled");
+    expect(alerts).toHaveLength(0); // cancelled 不告警（isFailureOutcome）
+
+    c.onProgress({ phase: "started", runId: "spawn-e2", childSessionKey: "agent:main:acp:e2" });
+    nowMs += 10_000;
+    c.onLifecycleEvent({
+      runId: "agent-run-e2",
+      stream: "lifecycle",
+      sessionKey: "agent:main:acp:e2",
+      data: { phase: "end", endedAt: nowMs, error: "acp backend crashed" },
+    });
+    expect(ledger.getById("official:spawn-e2")?.status).toBe("failed");
+    expect(ledger.getById("official:spawn-e2")?.error).toBe("acp backend crashed");
+    expect(alerts).toHaveLength(1);
+    // 官方 subagent_ended 同错误再来：告警去重
+    c.onEnded({ targetSessionKey: "agent:main:acp:e2", runId: "spawn-e2", outcome: "error", error: "acp backend crashed" });
+    expect(alerts).toHaveLength(1);
+  });
+
+  it("lifecycle phase:error（宿主 emitLifecycleError/emitPostTurnError 终态，无后续 end）→ failed + 告警", () => {
+    const c = buildCollector();
+    c.onProgress({ phase: "started", runId: "spawn-x1", childSessionKey: "agent:main:acp:x1" });
+    nowMs += 5_000;
+    c.onLifecycleEvent({
+      stream: "lifecycle",
+      sessionKey: "agent:main:acp:x1",
+      data: { phase: "error", endedAt: nowMs, error: "model stream crashed", executionSettled: true },
+    });
+    expect(ledger.getById("official:spawn-x1")?.status).toBe("failed");
+    expect(ledger.getById("official:spawn-x1")?.error).toBe("model stream crashed");
+    const ev = ledger.getEvents("official:spawn-x1").find((e) => e.type === "official_ended");
+    expect(ev?.payload).toMatchObject({ outcome: "error", viaLifecycle: true, reason: "lifecycle-stream" });
+    expect(alerts).toHaveLength(1);
+    // 官方 subagent_ended 迟到：终态不回退、告警不双发
+    c.onEnded({ targetSessionKey: "agent:main:acp:x1", runId: "spawn-x1", outcome: "error", error: "model stream crashed" });
+    expect(ledger.getById("official:spawn-x1")?.status).toBe("failed");
+    expect(alerts).toHaveLength(1);
+    expect(c.pendingCount()).toBe(0);
+  });
+
+  it("lifecycle end 超时终态（timeoutPhase/error）→ timeout 状态 + 告警", () => {
+    const c = buildCollector();
+    c.onProgress({ phase: "started", runId: "spawn-t1", childSessionKey: "agent:main:acp:t1" });
+    nowMs += 120_000;
+    c.onLifecycleEvent({
+      stream: "lifecycle",
+      sessionKey: "agent:main:acp:t1",
+      data: { phase: "end", endedAt: nowMs, timeoutPhase: "provider", error: "prompt timed out", executionSettled: true },
+    });
+    expect(ledger.getById("official:spawn-t1")?.status).toBe("timeout");
+    const ev = ledger.getEvents("official:spawn-t1").find((e) => e.type === "official_ended");
+    expect(ev?.payload).toMatchObject({ outcome: "timeout", viaLifecycle: true });
+    expect(alerts).toHaveLength(1); // timeout 属 isFailureOutcome
+  });
+
+  it("非目标会话（parent/announce）与中间 phase、非 lifecycle 流：忽略不落行", () => {
+    const c = buildCollector();
+    c.onLifecycleEvent({
+      stream: "lifecycle",
+      sessionKey: "agent:main:hb-parent",
+      data: { phase: "end", endedAt: nowMs, stopReason: "stop" },
+    });
+    c.onLifecycleEvent({
+      stream: "lifecycle",
+      runId: "child-1",
+      sessionKey: "agent:main:acp:c1",
+      data: { phase: "start", startedAt: nowMs },
+    });
+    c.onLifecycleEvent({ stream: "usage", sessionKey: "agent:main:acp:c1", data: { phase: "end", stopReason: "stop" } });
+    expect(ledger.latest({ harness: "official" }, 10)).toHaveLength(0);
+  });
+
+  it("lifecycle end 无终态证据 → 只记 official_lifecycle 事件不定态，行保持 running", () => {
+    const c = buildCollector();
+    c.onSpawned({ runId: "r-lu", childSessionKey: "agent:main:acp:lu" });
+    c.onLifecycleEvent({
+      stream: "lifecycle",
+      sessionKey: "agent:main:acp:lu",
+      data: { phase: "end", endedAt: nowMs }, // 无 stopReason/aborted/error
+    });
+    expect(ledger.getById("official:r-lu")?.status).toBe("running");
+    const ev = ledger.getEvents("official:r-lu").find((e) => e.type === "official_lifecycle");
+    expect(ev?.payload).toMatchObject({ outcome: "unknown" });
+  });
+
+  it("插件重载丢内存：按 sessionId 扫台账 running 官方行补结算", () => {
+    const c = buildCollector();
+    c.onSpawned({ runId: "spawn-r8", childSessionKey: "agent:main:acp:reload1" });
+    c.reset(); // 模拟插件重载：内存清空，ledger 留 running 行
+    expect(c.pendingCount()).toBe(0);
+    nowMs += 60_000;
+    c.onLifecycleEvent({
+      runId: "agent-run-8",
+      stream: "lifecycle",
+      sessionKey: "agent:main:acp:reload1",
+      data: { phase: "end", startedAt: nowMs - 60_000, endedAt: nowMs, stopReason: "end_turn", executionSettled: true },
+    });
+    const rec = ledger.getById("official:spawn-r8");
+    expect(rec?.status).toBe("success");
+    expect(rec?.finishedAt).toBe("2026-12-12T00:01:00.000Z");
+    const ev = ledger.getEvents("official:spawn-r8").find((e) => e.type === "official_ended");
+    expect(ev?.payload).toMatchObject({ viaLifecycle: true, reason: "lifecycle-stream" });
   });
 });

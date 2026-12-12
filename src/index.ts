@@ -457,7 +457,7 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
     // v0.5-phase1（RFC T1.2/T1.4/T1.5）官方子代理观测投影：typed hooks → 台账/告警/用量。
     // 事件形状见 official-collector.ts 宽松接口（对宿主 SDK 双版本结构兼容），全链路 fail-open。
     if (cfg.observe?.officialSubagents !== false) {
-      activeHooks.push("subagent_spawned", "subagent_progress", "subagent_ended", "agent_event_usage");
+      activeHooks.push("subagent_spawned", "subagent_progress", "subagent_ended", "agent_event_usage", "agent_event_lifecycle");
       try {
         officialCollector = createOfficialCollector({
           ledger: () => openLedger(cfg),
@@ -478,6 +478,17 @@ const entry: ReturnType<typeof definePluginEntry> = definePluginEntry({
           streams: ["usage"],
           handle: (event) => {
             officialCollector?.onUsageEvent(event);
+          },
+        });
+        // v0.5-phase1-fix ACP run 终态兜底：宿主 ACP spawn 不派发 subagent_spawned/
+        // subagent_ended（2026-12-12 隔离实测），lifecycle 流对子 run 完整派发终态
+        // 相位（phase:end / phase:error）→ 经 onLifecycleEvent 结算；与官方 hook
+        // 双路幂等（ledger 终态保护+告警去重）。
+        api.agent?.events?.registerAgentEventSubscription?.({
+          id: "harness-bridge-official-lifecycle",
+          streams: ["lifecycle"],
+          handle: (event) => {
+            officialCollector?.onLifecycleEvent(event);
           },
         });
       } catch (err) {
