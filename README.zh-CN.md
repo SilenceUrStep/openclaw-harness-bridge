@@ -141,6 +141,7 @@ harness_status { }                                        // 查进度 / 结果
 | `harness_run` | 委派任务（默认后台执行 + 台账；`wait=true` 同步等待）。默认 `delegate.backend=official-acp` 下路由到 `opencode` 返回薄壳化的官方 `sessions_spawn`（ACP）调用计划（原样执行即可）；`plugin-runner` 回退仅覆盖 cli/stdio-rpc harness（dsh / echo / claude-code / codex——http runner 已于 v0.5 退役） |
 | `harness_status` | 查询任务台账（状态/退出码/会话 ID/耗时/输出尾部）；v0.4.7 默认摘要模式：一行一任务（taskId/harness/状态/耗时/成本），`summary=false` 返回原始 JSON；v0.4.11 `events` 查询默认只回最新 50 条事件（`limit` 上限 1000，附 `total`/`truncated`） |
 | `harness_mount` | 把共享知识库目录挂载进 harness（external_directory 放行 + instructions 注入；dry-run/apply，幂等） |
+| `mailbox_fetch` | v0.5-comm pull-only 消息信箱：拉取 task.result（官方子代理终态自动回传，corrId = spawn receipt 的 runId）与 task.progress 中途进度；markRead=true 认领（queued→delivered，不重复投递）、ack=[msgId] 显式确认、agentId/corrId/type/status 过滤、FIFO limit（默认 20，上限 200） |
 
 > `harness_permission` 已于 v0.5-phase3 移除——权限审批请使用官方 OpenCode ACP permission 提示。
 

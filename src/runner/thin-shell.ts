@@ -118,7 +118,9 @@ function buildSpawnInstruction(): string {
   return (
     `立即调用 ${SESSIONS_SPAWN_TOOL} 工具，参数必须与 spawn.params 完全一致` +
     `（task 全文原样传递，不得改写或截断）；派发即完成本次委派，任务由官方 ACP 执行` +
-    `并自动入台账（source=official-subagent），完成后用 harness_status 查收并收口。`
+    `并自动入台账（source=official-subagent），完成后用 harness_status 查收并收口。` +
+    `spawn receipt 返回的 runId 即本次委派的 corrId，可用 mailbox_fetch(corrId=<runId>) ` +
+    `拉取 task.result / task.progress 消息（中途进度与结果回传）。`
   );
 }
 
