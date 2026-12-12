@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Adapter, BridgeConfig } from "../../src/core/adapters.js";
-import { resolvePolicy, resolveRoute } from "../../src/runner/routing.js";
+import { resolveRoute } from "../../src/runner/routing.js";
 
 const adapters = [
   { id: "opencode", binary: "opencode", capabilities: ["coding"], delegate: { run: ["x"] } },
@@ -71,35 +71,5 @@ describe("resolveRoute（v0.4.3 能力路由）", () => {
     const cfg: BridgeConfig = { routing: { default: "ghost" } };
     const r = resolveRoute(cfg, adapters, {});
     expect("error" in r).toBe(true);
-  });
-});
-
-describe("resolvePolicy（v0.4.3 重试/降级策略）", () => {
-  it("默认 retryAttempts=1，fallback 按目标 harness 查全局映射", () => {
-    const cfg: BridgeConfig = { routing: { fallback: { opencode: ["dsh"] } } };
-    const r = resolveRoute(cfg, adapters, { harness: "opencode" });
-    if ("error" in r) throw new Error(r.error);
-    const p = resolvePolicy(cfg, r);
-    expect(p.retryAttempts).toBe(1);
-    expect(p.fallbackChain).toEqual(["dsh"]);
-  });
-
-  it("retryAttempts 可配置（0 = 关闭重试）", () => {
-    const cfg: BridgeConfig = { routing: { retryAttempts: 0 } };
-    const r = resolveRoute(cfg, adapters, { harness: "dsh" });
-    if ("error" in r) throw new Error(r.error);
-    expect(resolvePolicy(cfg, r).retryAttempts).toBe(0);
-  });
-
-  it("规则级 fallback 覆盖全局映射", () => {
-    const cfg: BridgeConfig = {
-      routing: {
-        fallback: { dsh: ["echo"] },
-        rules: [{ taskType: "coding", harness: "dsh", fallback: ["opencode"] }],
-      },
-    };
-    const r = resolveRoute(cfg, adapters, { taskType: "coding" });
-    if ("error" in r) throw new Error(r.error);
-    expect(resolvePolicy(cfg, r).fallbackChain).toEqual(["opencode"]);
   });
 });

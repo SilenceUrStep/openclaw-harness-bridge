@@ -1,33 +1,34 @@
 /**
- * tools/task-tools.ts — 任务生命周期工具（harness_run / harness_status / harness_permission）
+ * tools/task-tools.ts — 任务生命周期工具（harness_run / harness_status）
  *
  * 从 index.ts 抽出（2026-12-03 批4 瘦身）。工具对象原文搬运，deps 注入闭包引用。
  */
 import { getAdapter, listAdapters } from "../core/adapters.js";
 import { openLedgerAt, type Ledger, type TaskRecord } from "../core/ledger.js";
 import { runDshTask } from "../runner/runner-dsh.js";
-import { describePermission, fetchPendingPermissions, replyPermission } from "../runner/permission.js";
 import { Type } from "typebox";
-import { expandHome, resolveDataDir, type BridgeConfig } from "../core/adapters.js";
-import { resolveRoute, resolvePolicy } from "../runner/routing.js";
+import { resolveDataDir, type BridgeConfig } from "../core/adapters.js";
+import { resolveRoute } from "../runner/routing.js";
 import { resolveWorkspace, silentDeadZoneWarning } from "../runner/runner.js";
 import {
   buildThinShellResponse,
   isThinShellTarget,
   resolveDelegateBackend,
 } from "../runner/thin-shell.js";
-import { DispatchMeta, DispatchResult } from "../runner/resilience.js";
-import path from "node:path";
-import { mkdirSync } from "node:fs";
-import { resolveTransport, StdioRpcTransport, type HttpTransport } from "../core/transport.js";
 import { runTask, fillTemplate, extractSessionId, formatTaskLine, resolveTaskTimeout } from "../runner/runner.js";
 import { spawnSync } from "node:child_process";
-import { OrchestrationOutcome, orchestrate } from "../runner/resilience.js";
-import { probeAvailability } from "../lifecycle/health.js";
+import path from "node:path";
+import { mkdirSync } from "node:fs";
+import { resolveTransport, StdioRpcTransport } from "../core/transport.js";
 import { LedgerEvent } from "../core/ledger.js";
 import { processAlive } from "../observability/statusline.js";
 import { summarizeCost } from "../core/ledger.js";
 import { resolveEventLimit } from "../index.js";
+
+/** 单次派发结果（v0.5-phase3 起重试/降级编排退役，dispatch 直派不再包装） */
+type DispatchResult = { ok: true; rec: TaskRecord } | { ok: false; error: string; fatal?: boolean };
+/** 派发元信息（isInitial=首次派发；重试/降级链路已退役，恒为 true） */
+type DispatchMeta = { isInitial: boolean };
 
 /**
  * v0.4.13 静默死区预警（harness_run 派单响应内联，纯提示不阻断派发）：
@@ -162,9 +163,6 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
             // params.worktree 仅为兼容保留（官方 ACP 路径由薄壳注记指路官方 worktreeName；
             // plugin-runner 路径忽略，降级原因不再记 worktree 台账事件）。
 
-            const policy = resolvePolicy(cfg, route);
-            let onFinalHandler: ((rec: TaskRecord) => void) | undefined;
-            const onFinalRef = wait ? undefined : (rec: TaskRecord) => onFinalHandler?.(rec);
             const dispatch = async (harnessId: string, meta: DispatchMeta): Promise<DispatchResult> => {
               const adapter = harnessId === route.harness ? target : adapters.find((a) => a.id === harnessId);
               if (!adapter) return { ok: false, error: `路由目标 harness 未注册: ${harnessId}` };
@@ -226,8 +224,6 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
                 ledger,
                 tasksDir,
                 notifyCommand: cfg.notifyCommand,
-                // v0.4.8 worktree 隔离退役（v0.5-phase3）：taskId 仅剩测试/编排显式传参用途；重试/降级任务自生成 ID
-                ...(onFinalRef ? { onFinal: onFinalRef } : {}),
               };
               if (transport.kind === "stdio-rpc") {
                 const rec = await runDshTask({
@@ -271,28 +267,15 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
               return { ok: true, rec: trackResolved(rec) };
             };
 
-            // v0.4.3 兼容门控：未配置 routing（不重试不降级）时单次派发，行为与 0.4.2 完全一致
-            const orchestrationActive = policy.retryAttempts > 0 || policy.fallbackChain.length > 0;
-            let outcome: OrchestrationOutcome;
-            if (orchestrationActive) {
-              outcome = await orchestrate({
-                ledger,
-                wait,
-                initialHarness: route.harness,
-                retryAttempts: policy.retryAttempts,
-                fallbackChain: policy.fallbackChain,
-                probe: (hid) => probeAvailability(cfg, hid),
-                dispatch,
-                ...(wait ? {} : { setOnFinal: (fn: (rec: TaskRecord) => void) => { onFinalHandler = fn; } }),
-              });
-            } else {
-              const res = await dispatch(route.harness, { isInitial: true }).catch(
-                (err): DispatchResult => ({ ok: false, error: (err as Error).message }),
-              );
-              outcome = res.ok
-                ? { rec: res.rec, attempts: 1, fallbackUsed: false, retryOfChain: [] }
-                : { rec: null, error: res.error, attempts: 1, fallbackUsed: false, retryOfChain: [] };
-            }
+            // v0.5-phase3（RFC T3.4）重试/降级编排退役：单次直派（失败靠微信告警人工重试，
+            // 原生 retryOf fork-before-retry 语义保留）。
+            const res = await dispatch(route.harness, { isInitial: true }).catch(
+              (err): DispatchResult => ({ ok: false, error: (err as Error).message }),
+            );
+            const outcome = {
+              rec: res.ok ? res.rec : null,
+              error: res.ok ? undefined : res.error,
+            };
 
             // 路由决策入事件台账（挂首个任务记录：选了谁、为什么）
             if (outcome.rec) {
@@ -304,9 +287,6 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
                     payload: {
                       decision: { harness: route.harness, reason: route.reason, detail: route.detail },
                       taskType: params.taskType ?? null,
-                      policy,
-                      fallbackUsed: outcome.fallbackUsed,
-                      retryOfChain: outcome.retryOfChain,
                     },
                     ts: new Date().toISOString(),
                   },
@@ -428,97 +408,6 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
               tasks,
               summary: summarizeCost(recs),
             };
-          },
-        }),
-    tool({
-          name: "harness_permission",
-          label: "Harness Permission",
-          description:
-            "v0.4.12 OpenCode 权限 ask 人工批准通道：action=list 列出当前挂起的权限请求（requestID/sessionID/权限名/参数详情，并尝试映射所属任务 taskId），action=reply 对指定 requestID 提交审批（reply=once 仅本次放行 | always 永久放行 | reject 拒绝）。配合微信 permission_ask 告警使用：收到告警后用本工具查看详情并放行/拒绝，挂起超 permissionAsk.timeoutMs（默认 30 分钟）会被自动 reject。",
-          parameters: Type.Object({
-            action: Type.Union([Type.Literal("list"), Type.Literal("reply")], {
-              description: "list=列出挂起权限请求；reply=提交审批",
-            }),
-            harness: Type.Optional(
-              Type.String({ description: "指定 harness（默认取第一个 http transport 的 harness，即 OpenCode）" }),
-            ),
-            sessionId: Type.Optional(Type.String({ description: "list 时按会话过滤（不传列全部）" })),
-            requestId: Type.Optional(
-              Type.String({ description: "reply 时必填：权限请求 ID（per_ 前缀，来自 list 或告警 HB_REQUEST_ID）" }),
-            ),
-            reply: Type.Optional(
-              Type.Union([Type.Literal("once"), Type.Literal("always"), Type.Literal("reject")], {
-                description: "reply 时必填：once=仅本次放行；always=永久放行该规则；reject=拒绝",
-              }),
-            ),
-            message: Type.Optional(Type.String({ description: "reply 时可选附言（透传给 OpenCode）" })),
-          }),
-          execute: async (params: any, config: any) => {
-            const cfg = config as BridgeConfig;
-            const all = listAdapters(cfg);
-            let adapter = params.harness ? all.find((a) => a.id === params.harness) : undefined;
-            if (params.harness && !adapter) {
-              return { error: `未知 harness: ${params.harness}（可用: ${all.map((a) => a.id).join(", ")}）` };
-            }
-            if (!adapter) {
-              adapter = all.find((a) => resolveTransport(a).kind === "http");
-              if (!adapter) return { error: "无 http transport 的 harness（权限 ask 通道仅支持 OpenCode http）" };
-            }
-            const resolved = resolveTransport(adapter);
-            if (resolved.kind !== "http") {
-              return { error: `harness ${adapter.id} 非 http transport，权限 ask 通道不适用` };
-            }
-            const ht = resolved.config as HttpTransport;
-            if (params.action === "reply") {
-              if (!params.requestId) return { error: "reply 需要 requestId（来自 harness_permission list 或告警 HB_REQUEST_ID）" };
-              if (!params.reply) return { error: "reply 需要 reply 参数（once | always | reject）" };
-              try {
-                await replyPermission(ht, params.requestId, params.reply, {
-                  cwd: cfg.globalWorkspace ? expandHome(cfg.globalWorkspace) : undefined,
-                  message: params.message,
-                });
-                return { ok: true, requestId: params.requestId, reply: params.reply };
-              } catch (err) {
-                return { ok: false, requestId: params.requestId, error: (err as Error).message };
-              }
-            }
-            // action=list
-            try {
-              const pending = await fetchPendingPermissions(ht, {
-                sessionId: params.sessionId,
-                cwd: cfg.globalWorkspace ? expandHome(cfg.globalWorkspace) : undefined,
-              });
-              // sessionId → taskId 映射：台账 latest 后按会话过滤（v0.4.12）
-              const ledger = deps.openLedger(cfg);
-              const bySession = new Map<string, TaskRecord>();
-              for (const rec of ledger.latest({ harness: adapter.id }, 100)) {
-                if (rec.sessionId && !bySession.has(rec.sessionId)) bySession.set(rec.sessionId, rec);
-              }
-              const requests = pending.map((p) => {
-                const task = bySession.get(p.sessionId);
-                return {
-                  requestId: p.requestId,
-                  sessionId: p.sessionId,
-                  permission: p.permission,
-                  patterns: p.patterns,
-                  metadata: p.metadata,
-                  ...(task ? { taskId: task.id, taskStatus: task.status } : {}),
-                  detail: describePermission(p),
-                  hint: `审批: harness_permission action=reply requestId=${p.requestId} reply=once|always|reject`,
-                };
-              });
-              return {
-                ok: true,
-                total: requests.length,
-                requests,
-                hint:
-                  requests.length > 0
-                    ? "挂起权限会阻塞任务；配合微信 permission_ask 告警人工批准，超时未批将自动 reject"
-                    : undefined,
-              };
-            } catch (err) {
-              return { ok: false, error: `权限探测失败（不影响任务执行）: ${(err as Error).message}` };
-            }
           },
         }),
   ];

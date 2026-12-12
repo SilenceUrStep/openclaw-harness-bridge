@@ -19,12 +19,11 @@ afterAll(async () => {
 });
 
 describe("harness-bridge", () => {
-  it("declares the MVP tools (v0.4.7: + harness_doctor, v0.4.12: + harness_permission)", () => {
+  it("declares the MVP tools (v0.5-phase3: harness_permission 退役后余 6 工具)", () => {
     expect(getToolPluginMetadata(entry)?.tools.map((t) => t.name).sort()).toEqual([
       "harness_doctor",
       "harness_list",
       "harness_mount",
-      "harness_permission",
       "harness_run",
       "harness_status",
       "harness_sync_models",
