@@ -123,12 +123,8 @@ export interface WatchdogConfig {
   intervalMs?: number;
 }
 
-/** http 任务超时两级判定配置段（SSE 静默核查 + 总时长兜底） */
+/** 会话核查告警阈值配置段（v0.5-phase3 起 http 专属两级判定已随 http runner 退役） */
 export interface RunTimeoutsConfig {
-  /** SSE 流静默核查阈值毫秒，默认 300000（5 分钟），0=禁用静默核查 */
-  idleTimeoutMs?: number;
-  /** 总时长兜底毫秒，默认 7200000（2 小时），0=禁用兜底；替代旧 delegate.timeoutMs 一刀切语义 */
-  maxDurationMs?: number;
   /** 连续会话核查仍 running 的告警阈值次数，默认 3 */
   sessionCheckMaxRetries?: number;
 }
@@ -186,7 +182,7 @@ export interface BridgeConfig {
   delegate?: DelegateConfig;
   /** v0.4.3 定时探活 + 状态变化告警（默认开启，间隔 5 分钟） */
   healthWatchdog?: WatchdogConfig;
-  /** http 任务超时两级判定（idleTimeoutMs/maxDurationMs/sessionCheckMaxRetries） */
+  /** 会话核查告警阈值（sessionCheckMaxRetries） */
   timeouts?: RunTimeoutsConfig;
   /** v0.4.12 OpenCode 权限 ask 人工批准通道（enabled 默认 true，timeoutMs 挂起超时默认 30 分钟自动 reject） */
   permissionAsk?: PermissionAskConfig;

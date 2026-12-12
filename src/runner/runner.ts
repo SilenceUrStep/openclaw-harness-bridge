@@ -90,16 +90,13 @@ export interface ResolvedTimeout {
 /**
  * v0.4.4 统一超时解析（各 transport 共用，治「漏传 timeoutMs 被默认 600s 掐」）。
  * 优先级：显式 params.timeoutMs > taskType 显式配置（defaultTimeoutByTaskType）>
- * http 全局兜底配置（timeouts.maxDurationMs，v0.4.3 兼容）> 内置 taskType 默认 >
- * 全局 defaultTimeoutMs / 600000。taskType 未知时落到全局默认。
+ * 内置 taskType 默认 > 全局 defaultTimeoutMs / 600000。taskType 未知时落到全局默认。
  */
 export function resolveTaskTimeout(input: {
   explicitTimeoutMs?: number;
   taskType?: string;
   defaultTimeoutMs?: number;
   defaultTimeoutByTaskType?: Record<string, number>;
-  maxDurationMs?: number;
-  isHttp?: boolean;
 }): ResolvedTimeout {
   if (input.explicitTimeoutMs != null) {
     return { timeoutMs: input.explicitTimeoutMs, source: "explicit" };
@@ -107,9 +104,6 @@ export function resolveTaskTimeout(input: {
   if (input.taskType) {
     const perType = input.defaultTimeoutByTaskType?.[input.taskType];
     if (perType != null) return { timeoutMs: perType, source: "taskType_default" };
-  }
-  if (input.isHttp && input.maxDurationMs != null) {
-    return { timeoutMs: input.maxDurationMs, source: "global_default" };
   }
   if (input.taskType) {
     const builtin = TASK_TYPE_DEFAULT_TIMEOUT_MS[input.taskType];

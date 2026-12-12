@@ -386,8 +386,6 @@ export const CONFIG_KEY_TABLE: ConfigKeyInfo[] = [
   { key: "routing.default", defaultValue: "(none)", description: "默认 harness 兜底", get: (c) => c.routing?.default },
   { key: "routing.rules", defaultValue: "(none — 按 capabilities 路由)", description: "taskType → harness 路由规则", get: (c) => c.routing?.rules },
   { key: "routing.fallback", defaultValue: "(none)", description: "harness → 降级链", get: (c) => c.routing?.fallback },
-  { key: "timeouts.idleTimeoutMs", defaultValue: "300000", description: "http SSE 静默核查阈值毫秒（0=禁用）", get: (c) => c.timeouts?.idleTimeoutMs },
-  { key: "timeouts.maxDurationMs", defaultValue: "7200000", description: "http 总时长兜底毫秒（0=禁用）", get: (c) => c.timeouts?.maxDurationMs },
   { key: "timeouts.sessionCheckMaxRetries", defaultValue: "3", description: "连续核查仍 running 的告警阈值次数", get: (c) => c.timeouts?.sessionCheckMaxRetries },
   { key: "worktree.enabled", defaultValue: "false", description: "v0.4.8 worktree 隔离开关（开启后 harness_run worktree=true 才生效）", get: (c) => c.worktree?.enabled },
   { key: "doctorSchedule.enabled", defaultValue: "true", description: "v0.4.8 doctor 定时体检开关", get: (c) => c.doctorSchedule?.enabled },

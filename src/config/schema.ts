@@ -136,7 +136,7 @@ const configSchema = Type.Object({
       backend: Type.Optional(
         Type.Union([Type.Literal("official-acp"), Type.Literal("plugin-runner")], {
           description:
-            "v0.5-phase2 委派后端双轨，默认 official-acp：opencode 目标 harness_run 薄壳直派（返回 sessions_spawn 调用计划由调用方执行，台账 source=official-subagent）；plugin-runner 为配置回退走插件 http/cli runner（source=harness-bridge），切换/回退只改配置不动代码",
+            "v0.5-phase2 委派后端双轨，默认 official-acp：opencode 目标 harness_run 薄壳直派（返回 sessions_spawn 调用计划由调用方执行，台账 source=official-subagent）；plugin-runner 为配置回退走插件 runner（v0.5-phase3 起 http runner 已退役，仅对 cli/stdio-rpc 的 dsh/echo/claude-code/codex 生效，source=harness-bridge），切换/回退只改配置不动代码",
         }),
       ),
     }),
@@ -184,17 +184,6 @@ const configSchema = Type.Object({
   ),
   timeouts: Type.Optional(
     Type.Object({
-      idleTimeoutMs: Type.Optional(
-        Type.Number({
-          description: "http 任务 SSE 流静默核查阈值毫秒，默认 300000（5 分钟），0=禁用静默核查",
-        }),
-      ),
-      maxDurationMs: Type.Optional(
-        Type.Number({
-          description:
-            "http 任务总时长兜底毫秒，默认 7200000（2 小时）；触发后核查会话状态而非直接判失败；旧 timeoutMs 参数继续兼容",
-        }),
-      ),
       sessionCheckMaxRetries: Type.Optional(
         Type.Number({ description: "连续会话核查仍 running 的告警阈值次数，默认 3" }),
       ),
