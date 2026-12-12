@@ -186,8 +186,8 @@ export interface OfficialCollectorDeps {
 export interface OfficialCollector {
   /** subagent_spawned（含 progress started 回填共用） */
   onSpawned(event: OfficialSpawnEvent, requesterSessionKey?: string): void;
-  /** subagent_progress */
-  onProgress(event: OfficialEndEvent & { phase?: string }): void;
+  /** subagent_progress（v0.5-comm：started 相位带 spawn 同构字段 label/agentId/resolvedModel） */
+  onProgress(event: OfficialSpawnEvent & OfficialEndEvent & { phase?: string }): void;
   /** subagent_ended */
   onEnded(event: OfficialEndEvent): void;
   /** agent events lifecycle 流（ACP run 终态兜底结算，宿主官方 ended hook 缺失时补位） */
@@ -256,6 +256,30 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
     } catch {
       // 信箱写入失败不影响采集主流程
     }
+  };
+
+  /**
+   * v0.5-comm（P1）task.progress：相位进度消息。corrId=runId 与 task.result 同链；
+   * msgId 按 phase 稳定（m:<taskId>:progress:<phase>）→ 每 run 每相位至多一条（信箱源头防刷屏）；
+   * 只写消息不落台账行（running 行由 trackSpawn 维护，P1 明确：progress 不覆盖台账 task 行状态）。
+   */
+  const writeProgressMessage = (
+    sessionKey: string,
+    runId: string | undefined,
+    phase: string,
+    extra: Record<string, unknown> = {},
+  ): void => {
+    const meta = pendingRuns.get(sessionKey);
+    const taskId = officialTaskId(runId, sessionKey);
+    writeMessage({
+      msgId: `m:${taskId}:progress:${phase}`,
+      corrId: runId,
+      fromAgent: sessionKey,
+      toAgent: meta?.requester ?? "*",
+      type: "task.progress",
+      ttl: deps.messageTtlMs,
+      payload: { taskId, phase, ...extra },
+    });
   };
 
   /** spawned / progress.started 共用：登记 pending + 落 running 记录（幂等 upsert，不重置已有 startedAt） */
@@ -420,6 +444,16 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
           if (sessionKey && !pendingRuns.has(sessionKey)) {
             trackSpawn(event, undefined, true);
           }
+          // v0.5-comm（P1）task.progress：started 相位 → 进度消息（台账行由 trackSpawn 幂等维护，不另改状态）
+          if (sessionKey) {
+            const meta = pendingRuns.get(sessionKey);
+            const runId = event.runId?.trim() || meta?.runId;
+            writeProgressMessage(sessionKey, runId, "started", {
+              ...(event.label?.trim() ? { label: event.label.trim() } : {}),
+              ...(event.agentId?.trim() ? { agentId: event.agentId.trim() } : {}),
+              ...(event.resolvedModel?.trim() ? { resolvedModel: event.resolvedModel.trim() } : {}),
+            });
+          }
           return;
         }
         if (event.phase === "ended") {
@@ -469,9 +503,22 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
       try {
         if (event.stream && event.stream !== "lifecycle") return;
         const data = event.data;
+        // v0.5-comm（P1）task.progress：finishing 相位（run 收尾）→ 进度消息（附累计输出 token）。
+        // 仅对已知子 run 写（pendingRuns 命中）：主会话/未知会话的生命周期事件不写，防主回合刷屏。
+        if (data?.phase === "finishing") {
+          const sk = event.sessionKey?.trim();
+          const meta = sk ? pendingRuns.get(sk) : undefined;
+          if (sk && meta) {
+            const tokens = usageByRun.get(meta.runId);
+            writeProgressMessage(sk, meta.runId, "finishing", {
+              ...(tokens != null && tokens > 0 ? { tokensSoFar: tokens } : {}),
+            });
+          }
+          return;
+        }
         // 终态相位：end（正常/超时，宿主 emitEnd）与 error（崩溃/结果错误，宿主
         // emitLifecycleError/emitPostTurnError 置 lifecycleEnded=true 后不再发 end，
-        // error 相位即最终终态）；start/model/finishing 等中间态不处理。
+        // error 相位即最终终态）；start/model 中间态不处理（finishing 已由上方 P1 分支处理）。
         if (data?.phase !== "end" && data?.phase !== "error") return;
         const sessionKey = event.sessionKey?.trim();
         if (!sessionKey) return;
