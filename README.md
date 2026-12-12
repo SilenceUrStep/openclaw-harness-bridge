@@ -1,12 +1,12 @@
 # openclaw-plugin-harness-bridge
 
-[![version](https://img.shields.io/badge/version-0.4.12-blue)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![tests](https://img.shields.io/badge/tests-353%20passing-brightgreen)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![OpenClaw%20plugin](https://img.shields.io/badge/OpenClaw-plugin-orange)](https://docs.openclaw.ai/plugins)
+[![version](https://img.shields.io/badge/version-0.4.15-blue)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![tests](https://img.shields.io/badge/tests-315%20passing-brightgreen)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![OpenClaw%20plugin](https://img.shields.io/badge/OpenClaw-plugin-orange)](https://docs.openclaw.ai/plugins)
 
 Register, configure, delegate and monitor coding-agent harnesses (OpenCode, Claude Code, Codex CLI, …) from your OpenClaw assistant.
 
-> **Status**: v0.4.12 running in production · RFC under community review — [openclaw/openclaw#172583](https://github.com/openclaw/openclaw/issues/172583)
+> **Status**: **v0.5 is local-only** — not published to ClawHub, no public release; `v0.4.15` remains the last published version. v0.5 is a one-time retirement of everything official OpenClaw surfaces now cover better (see [docs/RFC-v0.5.md](docs/RFC-v0.5.md)); the v0.4 line ran in production · RFC under community review — [openclaw/openclaw#172583](https://github.com/openclaw/openclaw/issues/172583)
 >
-> Design background and the community discussion draft: [docs/RFC.md](docs/RFC.md) (v0.1) · [docs/RFC-v0.3.md](docs/RFC-v0.3.md) (v0.3: SDK-level management) · [中文文档](README.zh-CN.md)
+> Design background and the community discussion draft: [docs/RFC.md](docs/RFC.md) (v0.1) · [docs/RFC-v0.3.md](docs/RFC-v0.3.md) (v0.3: SDK-level management) · [docs/RFC-v0.5.md](docs/RFC-v0.5.md) (v0.5: retirement) · [中文文档](README.zh-CN.md)
 
 ## Positioning
 
@@ -26,21 +26,27 @@ The boundary is deliberate: when a harness needs native session-runtime integrat
 **This plugin targets heavy users running multi-harness fleets** — when your OpenClaw assistant orchestrates 2+ coding agents behind the scenes (OpenCode + Claude Code + Codex CLI mixed) and:
 
 - **Cross-day / background long tasks**: delegated work runs tens of minutes to hours — you need a ledger, completion alerts, and failure attribution instead of watching terminals
-- **Mixed harness fleet**: route tasks by capability (coding → OpenCode, analysis → DSH), with unified health probing and model-config sync
-- **Team / production use**: cost & token accounting, auditable task history, worktree isolation for the main branch, human-in-the-loop permission approvals
+- **Mixed harness fleet**: route tasks by capability (coding → OpenCode via official ACP, chores → DSH), with unified health probing and model-config sync
+- **Team / production use**: cost & token accounting, auditable task history, push alerts through your own `notifyCommand`
 
-If you run a **single harness serially**, OpenClaw's built-in subagents / Lobster are enough — this plugin would be overhead.
+## When you don't need this plugin
+
+Skip this plugin if any of these describe you — the official surfaces already cover them, and this plugin would be pure overhead:
+
+- **Single harness, serial tasks** — OpenClaw's built-in subagents / Lobster already cover "run a coding agent and read the result". A ledger + alerting layer around one serial harness is noise.
+- **You only want conversation-level integration** — if what you need is OpenClaw sessions running *on* a harness (Agent Harness plugin / CLI backend), use those official surfaces directly; harness-bridge deliberately stays out of that layer.
+- **You delegate coding tasks exclusively to OpenCode via official ACP** — that is now the default path (`delegate.backend=official-acp`): the plugin only shapes the `sessions_spawn` call, official hooks project the run into the ledger, and the plugin's residual value is the WeChat-facing status line, failure alerts and daily cost report. If you don't want those either, you don't need this plugin.
+- **You want execution-layer retries / fallback chains / permission gating** — v0.5 removed these on purpose (official ACP permissions replace the approval channel; failure handling is alert + human retry). If you need them in the execution layer, stay on the [`v0.4-final`](https://github.com/SilenceUrStep/openclaw-harness-bridge/tree/v0.4-final) tag instead of expecting them here.
 
 > Community context: this gap is real — [openclaw#62581](https://github.com/openclaw/openclaw/issues/62581) (missing delegation between persistent agents), [#64435](https://github.com/openclaw/openclaw/issues/64435) (missing supervisor for multiple coding agents), [#58463](https://github.com/openclaw/openclaw/issues/58463) (users forced to build fragile shell-script + SOUL.md bridges). HN resonance: *"It overwhelms everyone's ability to keep track of what it's doing"* — multi-agent state tracking is an industry-level gap; harness-bridge's event-level ledger + terminal-state wake is built to fill it.
 
 ## Highlights
 
 - **Declarative adapters** — onboard a harness with one JSON file, zero plugin code changes (built-ins: `opencode` production-verified, `claude-code`/`codex` community stubs, `echo` smoke-test)
-- **Event-level ledger** — SQLite (WAL) `task` + `task_event` tables, cost/token accounting, automatic 30-day retention
-- **Capability routing** — `taskType → harness` routing with auto-retry and fallback chains; every decision logged
-- **Two-level timeouts** — idle/session-state checks + workspace-output probes instead of blunt process kills
-- **Worktree isolation** — `worktree=true` runs the task on an isolated `hb-wt/<taskId>` branch for human review
-- **Human-in-the-loop** — push notifications through your own `notifyCommand`; OpenCode permission-ask approval channel (`harness_permission`)
+- **Event-level ledger** — SQLite (WAL) `task` + `task_event` tables, cost/token accounting, automatic 30-day retention; official ACP subagents are projected into the same ledger (`source=official-subagent`)
+- **Thin-shell delegation** — `harness_run` to `opencode` returns a ready-to-run official `sessions_spawn` (ACP) call plan; the model executes it, the plugin never runs tasks itself
+- **Unified observability** — status line, failure alerts and daily cost report merge plugin tasks and official subagents (dual-source, deduplicated)
+- **Human-notified, human-retrying** — push notifications and alerts through your own `notifyCommand`; no built-in retry/fallback machinery (removed in v0.5 by design)
 - **Zero config** — every key has a working default; full table in [docs/config-reference.md](docs/config-reference.md)
 
 ## Installation
@@ -116,7 +122,7 @@ harness_status { }                                        // poll progress / res
 
 A transparent summary of everything the plugin executes or reads — written for ClawHub reviewers triaging static-analysis flags (e.g. "suspicious" `spawn` markers) and for anyone auditing an install:
 
-- **Spawning child processes is the core function, not an anomaly.** Task delegation works by launching the harness binaries you configured (`opencode`, `dsh`, or any declarative adapter's `delegate.run` argv). It also spawns: `git` (worktree creation for `worktree=true` tasks, `git status` workspace-output probes), the `openclaw` CLI (v0.4.12 agent wake-up via `openclaw system event`, off by default), and your own `notifyCommand` shell command. No other execution path exists — spawned commands are built from local config you control, never assembled from remote input.
+- **Spawning child processes is the core function, not an anomaly.** Task delegation works by launching the harness binaries you configured (`opencode`, `dsh`, or any declarative adapter's `delegate.run` argv). It also spawns: `git` (`git status` workspace-output probes) and your own `notifyCommand` shell command. No other execution path exists — spawned commands are built from local config you control, never assembled from remote input.
 - **Credentials come from environment variables** (e.g. the OpenCode HTTP transport reads `OPENCODE_SERVER_USERNAME` / `OPENCODE_SERVER_PASSWORD` from the gateway environment for basic auth against your own `opencode serve`). The plugin never hardcodes, logs or persists secrets.
 - **All outbound notifications flow through your own `notifyCommand` script.** The plugin never calls third-party services itself: alert payloads are handed to your script via `HB_*` environment variables, and where they get sent is entirely your configuration. Outbound network is limited to the harness endpoints you declared in adapter/config files (e.g. your local `opencode serve`).
 - **Data stays local.** The SQLite ledger, task logs, metrics archive and ops log live under the plugin data directory (`~/.openclaw/harness-bridge` by default); event payloads are truncated per field (2 KB) and pruned after 30 days by default.
@@ -128,12 +134,21 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 | Tool | Purpose |
 |------|---------|
 | `harness_list` | List registered harnesses and their health (binary / version / config-file presence) |
-| `harness_doctor` | v0.4.7 one-shot health report (v0.4.8 adds a worktree-residue check): adapter probes / host & binary versions / binary diagnostics (PATH, dangling symlinks) / ledger health (SQLite integrity, WAL size, task stats) / worktree residue / config audit (current value vs default for every key); ✅/⚠️/❌ graded with fix hints |
+| `harness_doctor` | v0.4.7 one-shot health report: adapter probes / host & binary versions / binary diagnostics (PATH, dangling symlinks) / ledger health (SQLite integrity, WAL size, task stats) / config audit (current value vs default for every key); ✅/⚠️/❌ graded with fix hints |
 | `harness_sync_models` | Calibrate each harness's model config against a shared parameter dictionary (report / field-level merge write-back / default-model switch) |
-| `harness_run` | Delegate a task (background + ledger by default; `wait=true` for synchronous runs; v0.4.8 `worktree=true` runs in an isolated git worktree on branch `hb-wt/<taskId>`) |
-| `harness_status` | Query the task ledger (status / exit code / session id / duration / output tail); v0.4.7 summary mode on by default (one line per task: taskId / harness / status / duration / cost), `summary=false` for the raw JSON; v0.4.8 includes a worktree hint for worktree-isolated tasks; v0.4.11 `events` queries return the latest 50 events by default (`limit` up to 1000, plus `total`/`truncated`) |
+| `harness_run` | Delegate a task (background + ledger by default; `wait=true` for synchronous runs). Routing to `opencode` with the default `delegate.backend=official-acp` returns a thin-shell official `sessions_spawn` (ACP) call plan for you to execute verbatim; `plugin-runner` fallback covers cli/stdio-rpc harnesses only (dsh / echo / claude-code / codex — the http runner was retired in v0.5) |
+| `harness_status` | Query the task ledger (status / exit code / session id / duration / output tail); v0.4.7 summary mode on by default (one line per task: taskId / harness / status / duration / cost), `summary=false` for the raw JSON; v0.4.11 `events` queries return the latest 50 events by default (`limit` up to 1000, plus `total`/`truncated`) |
 | `harness_mount` | Mount a shared knowledge directory into a harness (`external_directory` allow + `instructions` injection; dry-run/apply, idempotent) |
-| `harness_permission` | v0.4.12 — OpenCode permission-ask human-approval channel: `action=list` shows pending permission requests (requestID / sessionID / permission / args digest, mapped to taskIds where possible); `action=reply` approves (`once` / `always`) or rejects. Pairs with the `permission_ask` alert; requests pending beyond `permissionAsk.timeoutMs` (default 30 min) are auto-rejected |
+
+> `harness_permission` was removed in v0.5-phase3 — use the official OpenCode ACP permission prompts instead.
+
+## What's new in v0.5 (local-only)
+
+> v0.5 is **not published** (no ClawHub, no public release). It is a one-time retirement phase: everything below that official OpenClaw surfaces now cover better was deleted, not deprecated. Rollback point: tag `v0.4-final`.
+
+- **Phase 1 — observation projection**: official ACP subagents are projected into the plugin ledger / status line / failure alerts / daily cost report (`source=official-subagent`, dual-source dedup), with per-run token accounting.
+- **Phase 2 — routing defaults + thin shell**: `routing.mode=guided` injects a short delegation-routing prompt on idle turns (coding → official ACP, chores → dsh, pure reasoning → native); `harness_run` to `opencode` becomes a thin-shell translation that returns an official `sessions_spawn` (ACP) call plan instead of running the task itself; `delegate.backend` dual-track (`official-acp` default / `plugin-runner` config fallback).
+- **Phase 3 — one-time retirement**: http runner (~1.2k lines), legacy timers (wake-agent / watchdog / metrics sampler / startup selfcheck), worktree module, `harness_permission` tool, retry/fallback orchestration and their config keys were all removed. Failure handling is now alert + human retry; permission gating relies on official ACP permissions.
 
 ## What's new in v0.4.15
 
@@ -316,12 +331,12 @@ the same table `harness_doctor` audits against. Quick reference:
 | `healthWatchdog.enabled` / `healthWatchdog.intervalMs` | `true` / 300000 | v0.4.3 — periodic health probing |
 | `routing.*` | retry 1 (when the section exists) | v0.4.3 — routing rules / fallback chains / retry |
 | `timeouts.idleTimeoutMs` / `maxDurationMs` / `sessionCheckMaxRetries` | 300000 / 7200000 / 3 | v0.4.3 — HTTP two-level timeout |
-| `worktree.enabled` | `false` | v0.4.8 — allow `harness_run` `worktree=true` to run tasks in an isolated git worktree |
+| `worktree.enabled` | *(removed in v0.5-phase3)* | v0.4.8 allowed `harness_run` `worktree=true` in an isolated git worktree; retired with the worktree module — use the official `sessions_spawn` `worktreeName` parameter (native subagents) for isolation |
 | `doctorSchedule.enabled` / `doctorSchedule.hour` | `true` / 8 | v0.4.8 — scheduled doctor run (error-level findings push `doctor_report`) |
 | `hostVersionOverride` | none | v0.4.8 — pin the host version reported by self-check / doctor (skips auto-detect) |
 | `sampler.enabled` / `sampler.archiveDays` | `false` (default off) / 30 | v0.4.10 — metrics sampler master switch (off = no sampling timers at all) + daily archive retention days |
-| `permissionAsk.enabled` / `permissionAsk.timeoutMs` | `true` / 1800000 | v0.4.12 — OpenCode permission-ask human-approval channel: probe pending asks during the runner loop, push `permission_ask`, auto-reject after the timeout with `permission_timeout` |
-| `wakeAgent.enabled` / `wakeAgent.timeoutMs` | `false` (default off) / 15000 | v0.4.12 — task terminal states wake the orchestrating agent via `openclaw system event` injection (see "Alert channels") |
+| `permissionAsk.*` | *(removed in v0.5-phase3)* | v0.4.12 permission-ask channel; superseded by official OpenCode ACP permission prompts |
+| `wakeAgent.*` | *(removed in v0.5-phase3)* | v0.4.12 terminal-state agent wake-up; retired with the wake-agent module (completion signals go through `notifyCommand` notifications) |
 
 ## Alert channels
 
@@ -342,7 +357,7 @@ Machine-specific values are injected via env (never hardcoded in the script): `H
 | `selfcheck` | Post-upgrade smoke self-check report | `HB_SELFCHECK` `HB_HOST_VERSION` `HB_DETAIL` `HB_TIME` |
 | `daily_report` | v0.4.7 — ledger daily report (pushed by the built-in timer) | `HB_NOTIFY` (report text) `HB_REPORT_DATE` |
 | `doctor_report` | v0.4.8 — scheduled doctor found error-level checks (once per day; green/warn-only runs stay ledger-only) | `HB_DETAIL` (anomaly digest) `HB_TIME` |
-| `permission_ask` | v0.4.12 — OpenCode task is blocked on a permission ask (probe during the runner loop; once per requestID, `harness_permission` reply for manual approval) | `HB_TASK_ID` `HB_SESSION_ID` `HB_REQUEST_ID` `HB_PERMISSION_DETAIL` (tool name + args digest, truncated at 800 chars) `HB_TIME` |
+| `permission_ask` | v0.4.12 — OpenCode task blocked on a permission ask (no longer emitted by the plugin as of v0.5-phase3; script label kept for compatibility) | `HB_TASK_ID` `HB_SESSION_ID` `HB_REQUEST_ID` `HB_PERMISSION_DETAIL` (tool name + args digest, truncated at 800 chars) `HB_TIME` |
 | `permission_timeout` | v0.4.12 — permission pending exceeded `permissionAsk.timeoutMs` (default 30 min); auto-rejected via the reply endpoint (not throttled, once per requestID) | `HB_TASK_ID` `HB_SESSION_ID` `HB_REQUEST_ID` `HB_PERMISSION_DETAIL` `HB_TIME` |
 
 v0.4.7 rendering contract (bundled script): every alert title carries a source marker —
