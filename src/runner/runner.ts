@@ -4,7 +4,6 @@ import path from "node:path";
 import { spawnAlert } from "../core/alert-spawn.js";
 import type { Adapter } from "../core/adapters.js";
 import type { Ledger, TaskRecord, TaskStatus, TimeoutSource, WorkspaceSource } from "../core/ledger.js";
-import { classifyFailure, failureAdvice } from "./resilience.js";
 
 /** v0.4.7 时间戳 id 生成（taskId / dsh sessionId 共用）：hb_20260101T000000Z_ab12 */
 export function timestampId(prefix: string, randLen = 4, now: Date = new Date()): string {
@@ -206,6 +205,29 @@ export function formatDuration(ms: number): string {
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m${s % 60}s`;
   return `${Math.floor(m / 60)}h${m % 60}m`;
+}
+
+/** 失败分类：timeout=超时；unavailable=探活失败/进程启动失败等 harness 不可用；business=任务本身报错 */
+export type FailureKind = "timeout" | "unavailable" | "business";
+
+/** 超时类失败的告警建议 */
+export const TIMEOUT_ADVICE = "任务过大请拆分";
+
+/** harness 不可用类错误特征（探活失败/进程启动失败/连接失败） */
+const UNAVAILABLE_PATTERN =
+  /探活|探活失败|不可用|未注册|enoent|eacces|econnrefused|econnreset|enotfound|ehostunreach|etimedout|spawn|无法连接|connection (refused|reset)/i;
+
+/** 失败分类：优先超时（failReason 含 timeout / status=timeout），再不可用类，其余视为业务失败 */
+export function classifyFailure(rec?: TaskRecord | null, dispatchError?: string): FailureKind {
+  const reason = rec ? (rec.failReason ?? rec.error ?? "") : (dispatchError ?? "");
+  if (rec?.status === "timeout" || /timeout|timed out/i.test(reason)) return "timeout";
+  if (dispatchError !== undefined || UNAVAILABLE_PATTERN.test(reason)) return "unavailable";
+  return "business";
+}
+
+/** 失败处置建议：超时类建议拆分任务，其余无 */
+export function failureAdvice(kind: FailureKind): string | undefined {
+  return kind === "timeout" ? TIMEOUT_ADVICE : undefined;
 }
 
 /**

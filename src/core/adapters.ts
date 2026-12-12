@@ -3,7 +3,6 @@ import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PermissionAskConfig } from "./types.js";
 
 /** 插件包根目录（本文件编译后在 dist/lib/，回退两级到包根） */
 export const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -91,8 +90,6 @@ export interface Adapter {
 export interface RoutingRule {
   taskType: string;
   harness: string;
-  /** 规则级降级链（覆盖 routing.fallback 中该 harness 的配置） */
-  fallback?: string[];
 }
 
 /** v0.5-phase2（RFC T2.1）回合路由注入模式：manual=现状（有任务才注入清单）| guided=无任务时注入委派路由提示 */
@@ -110,10 +107,6 @@ export interface RoutingConfig {
   default?: string;
   /** taskType → harness 路由规则覆盖 */
   rules?: RoutingRule[];
-  /** harness → 降级链（重试耗尽且 harness 不可用时依次尝试） */
-  fallback?: Record<string, string[]>;
-  /** 任务失败后同 harness 自动重试次数，默认 1，0 关闭 */
-  retryAttempts?: number;
 }
 
 /** v0.4.3 定时探活配置段 */
@@ -164,14 +157,12 @@ export interface BridgeConfig {
   defaultTimeoutMs?: number;
   /** v0.4.4 taskType → 默认超时毫秒映射（未显式传 timeoutMs 时覆盖内置默认：coding 45min，其余 10min） */
   defaultTimeoutByTaskType?: Record<string, number>;
-  /** v0.4.3 能力路由 + 重试降级（不配置则行为与 0.4.2 一致）；v0.5-phase2 增 mode 回合路由注入 */
+  /** v0.4.3 能力路由（不配置则按 capabilities 匹配）；v0.5-phase2 增 mode 回合路由注入 */
   routing?: RoutingConfig;
   /** v0.5-phase2 委派后端双轨（backend 默认 official-acp：opencode 薄壳直派官方 ACP；plugin-runner=配置回退） */
   delegate?: DelegateConfig;
   /** 会话核查告警阈值（sessionCheckMaxRetries） */
   timeouts?: RunTimeoutsConfig;
-  /** v0.4.12 OpenCode 权限 ask 人工批准通道（enabled 默认 true，timeoutMs 挂起超时默认 30 分钟自动 reject） */
-  permissionAsk?: PermissionAskConfig;
   /** v0.4.5 agent 层操作日志开关（默认开启，false 关闭） */
   agentOpsLogEnabled?: boolean;
   /** v0.4.5 agent 层操作日志文件路径，默认 <dataDir>/agent-ops.log */

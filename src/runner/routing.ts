@@ -6,8 +6,8 @@ export interface RouteDecision {
   harness: string;
   reason: RouteReason;
   taskType?: string;
-  /** 命中的路由规则（用于规则级 fallback 链） */
-  rule?: { taskType: string; harness: string; fallback?: string[] };
+  /** 命中的路由规则 */
+  rule?: { taskType: string; harness: string };
   /** 人类可读的路由依据（写入事件台账） */
   detail: string;
 }
@@ -85,24 +85,4 @@ export function resolveRoute(
 
   // 3) 回落 default（决策记入台账）
   return fallbackDefault(`taskType=${taskType} 在 rules/capabilities 中均无匹配，`);
-}
-
-export interface ResolvedPolicy {
-  retryAttempts: number;
-  fallbackChain: string[];
-}
-
-/**
- * 失败重试与降级策略：规则级 fallback 覆盖全局 fallback 映射。
- * retryAttempts 默认 1（routing 段存在时）；未配置 routing 段 → 不重试不降级，行为与 0.4.2 完全一致。
- */
-export function resolvePolicy(cfg: BridgeConfig, decision: RouteDecision): ResolvedPolicy {
-  const rc: RoutingConfig | undefined = cfg.routing;
-  if (!rc) return { retryAttempts: 0, fallbackChain: [] };
-  const retryAttempts = Math.max(0, Math.floor(rc.retryAttempts ?? 1));
-  const fallbackChain =
-    decision.reason === "rule" && decision.rule?.fallback?.length
-      ? [...decision.rule.fallback]
-      : [...(rc.fallback?.[decision.harness] ?? [])];
-  return { retryAttempts, fallbackChain };
 }

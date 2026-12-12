@@ -70,13 +70,7 @@ import { logAgentOps, shouldLogAgentOps } from "./observability/agent-ops-log.js
 import { registerDailyReport } from "./observability/daily-report.js";
 import { registerDoctorSchedule } from "./lifecycle/doctor-schedule.js";
 import { registerLostSweeper } from "./lifecycle/lost-sweep.js";
-import { resolvePolicy, resolveRoute } from "./runner/routing.js";
-import {
-  orchestrate,
-  type DispatchMeta,
-  type DispatchResult,
-  type OrchestrationOutcome,
-} from "./runner/resilience.js";
+import { resolveRoute } from "./runner/routing.js";
 import { probeAllAdapters, probeAvailability } from "./lifecycle/health.js";
 import { renderDoctorReport, runDoctor } from "./lifecycle/doctor.js";
 import { createOfficialCollector, type OfficialCollector } from "./observability/official-collector.js";

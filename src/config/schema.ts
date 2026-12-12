@@ -130,20 +130,9 @@ const configSchema = Type.Object({
           Type.Object({
             taskType: Type.String({ description: "任务类型，如 coding/general/analysis/search" }),
             harness: Type.String({ description: "目标 adapter id" }),
-            fallback: Type.Optional(
-              Type.Array(Type.String(), { description: "规则级降级链（覆盖 routing.fallback 同名项）" }),
-            ),
           }),
           { description: "v0.4.3 taskType → harness 路由规则覆盖（优先于 capabilities 匹配）" },
         ),
-      ),
-      fallback: Type.Optional(
-        Type.Record(Type.String(), Type.Array(Type.String()), {
-          description: "v0.4.3 harness → 降级链（重试耗尽且 harness 不可用时依次接管）",
-        }),
-      ),
-      retryAttempts: Type.Optional(
-        Type.Number({ description: "v0.4.3 失败后同 harness 自动重试次数，默认 1，0 关闭" }),
       ),
     }),
   ),
@@ -151,22 +140,6 @@ const configSchema = Type.Object({
     Type.Object({
       sessionCheckMaxRetries: Type.Optional(
         Type.Number({ description: "连续会话核查仍 running 的告警阈值次数，默认 3" }),
-      ),
-    }),
-  ),
-  permissionAsk: Type.Optional(
-    Type.Object({
-      enabled: Type.Optional(
-        Type.Boolean({
-          description:
-            "v0.4.12 OpenCode 权限 ask 人工批准通道开关，默认 true；开启后 runner 轮询挂起权限并推 permission_ask 微信告警",
-        }),
-      ),
-      timeoutMs: Type.Optional(
-        Type.Number({
-          description:
-            "v0.4.12 权限挂起超时毫秒，默认 1800000（30 分钟）；超时自动 POST reject 并推 permission_timeout 告警",
-        }),
       ),
     }),
   ),
