@@ -104,6 +104,9 @@ describe("buildThinShellResponse（参数整形）", () => {
     expect(res.instruction).toContain("sessions_spawn");
     expect(res.instruction).toContain("official-subagent");
     expect(res.instruction).toContain("harness_status");
+    // v0.5-comm：指令带 corrId 指引（spawn receipt runId → mailbox_fetch 拉取）
+    expect(res.instruction).toContain("corrId");
+    expect(res.instruction).toContain("mailbox_fetch");
   });
 
   it("cwd / 超时整形：timeoutMs 换算为秒（45min→2700）", () => {
