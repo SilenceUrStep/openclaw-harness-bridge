@@ -477,3 +477,54 @@ describe("official-collector task.result 消息回传（v0.5-comm P0）", () => 
     expect(buildResultSummary()).toBe("任务结束");
   });
 });
+
+describe("official-collector task.progress 进度消息（v0.5-comm P1）", () => {
+  it("progress started → task.progress 消息（corrId=runId、to_agent=requester、带 label/model），台账行不被覆盖", () => {
+    const c = buildCollector({ mailbox: () => ledger.mailbox() });
+    c.onSpawned({ runId: "r20", childSessionKey: "subagent:main:t20" }, "sess-req-20");
+    nowMs += 1000;
+    c.onProgress({ phase: "started", runId: "r20", childSessionKey: "subagent:main:t20", label: "评测", agentId: "opencode", resolvedModel: "glm-5" });
+    const msgs = ledger.mailbox().fetch({ corrId: "r20", type: "task.progress" });
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].msgId).toBe("m:official:r20:progress:started");
+    expect(msgs[0].toAgent).toBe("sess-req-20");
+    expect(msgs[0].payload).toMatchObject({ taskId: "official:r20", phase: "started", label: "评测", agentId: "opencode", resolvedModel: "glm-5" });
+    // 台账行保持 running（progress 不覆盖台账 task 行状态）
+    expect(ledger.getById("official:r20")?.status).toBe("running");
+  });
+
+  it("重复 started 相位幂等：同 msgId 只落一条", () => {
+    const c = buildCollector({ mailbox: () => ledger.mailbox() });
+    c.onProgress({ phase: "started", runId: "r21", childSessionKey: "subagent:main:u21" });
+    c.onProgress({ phase: "started", runId: "r21", childSessionKey: "subagent:main:u21" });
+    expect(ledger.mailbox().fetch({ corrId: "r21", type: "task.progress" })).toHaveLength(1);
+  });
+
+  it("lifecycle finishing → task.progress 附 tokensSoFar；未知会话与 start/model 相位不写", () => {
+    const c = buildCollector({ mailbox: () => ledger.mailbox() });
+    c.onSpawned({ runId: "r22", childSessionKey: "subagent:main:v22" });
+    c.onUsageEvent({ runId: "r22", stream: "usage", data: { outputTokens: 3200 } });
+    nowMs += 2000;
+    c.onLifecycleEvent({ stream: "lifecycle", sessionKey: "subagent:main:v22", data: { phase: "model" } });
+    expect(ledger.mailbox().fetch({ corrId: "r22", type: "task.progress" })).toHaveLength(0);
+    c.onLifecycleEvent({ stream: "lifecycle", sessionKey: "subagent:main:v22", data: { phase: "finishing" } });
+    const msgs = ledger.mailbox().fetch({ corrId: "r22", type: "task.progress" });
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].payload).toMatchObject({ taskId: "official:r22", phase: "finishing", tokensSoFar: 3200 });
+    // 台账行仍 running
+    expect(ledger.getById("official:r22")?.status).toBe("running");
+    // 未知会话（主回合）finishing 不写
+    c.onLifecycleEvent({ stream: "lifecycle", sessionKey: "agent:main:own-turn", data: { phase: "finishing" } });
+    expect(ledger.mailbox().fetch({ type: "task.progress" })).toHaveLength(1);
+  });
+
+  it("终态结算后 finishing 不再写（pending 已清）；消息仍走 task.result", () => {
+    const c = buildCollector({ mailbox: () => ledger.mailbox() });
+    c.onSpawned({ runId: "r23", childSessionKey: "subagent:main:w23" });
+    nowMs += 3000;
+    c.onEnded({ targetSessionKey: "subagent:main:w23", runId: "r23", outcome: "ok", endedAt: nowMs });
+    c.onLifecycleEvent({ stream: "lifecycle", sessionKey: "subagent:main:w23", data: { phase: "finishing" } });
+    expect(ledger.mailbox().fetch({ corrId: "r23", type: "task.progress" })).toHaveLength(0);
+    expect(ledger.mailbox().fetch({ corrId: "r23", type: "task.result" })).toHaveLength(1);
+  });
+});

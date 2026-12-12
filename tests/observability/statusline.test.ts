@@ -6,8 +6,10 @@ import {
   appendStatusLine,
   buildStatusLine,
   clearTaskboardCache,
+  formatProgressSuffix,
   formatStatusLine,
   ledgerRunningItems,
+  officialRunIdOf,
   processAlive,
   taskboardRunningItems,
 } from "../../src/observability/statusline.js";
@@ -262,5 +264,58 @@ describe("taskboardRunningItems 缓存（v0.4.1）", () => {
     expect(line).toBe("后台任务：无");
     clearTaskboardCache();
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("v0.5-comm 状态行 progress 聚合", () => {
+  it("officialRunIdOf：official:<runId> 还原 runId；sk-hash / unknown / 非 official 返回 undefined", () => {
+    expect(officialRunIdOf("official:run-9")).toBe("run-9");
+    expect(officialRunIdOf("official:sk:abcd1234")).toBeUndefined();
+    expect(officialRunIdOf("official:unknown")).toBeUndefined();
+    expect(officialRunIdOf("hb_t1")).toBeUndefined();
+  });
+
+  it("formatProgressSuffix：finishing+token → 收尾中·Nk tok；started → 运行中；未知相位 undefined", () => {
+    expect(formatProgressSuffix({ phase: "finishing", tokensSoFar: 3210 })).toBe("收尾中·3.2k tok");
+    expect(formatProgressSuffix({ phase: "finishing", tokensSoFar: 1000 })).toBe("收尾中·1k tok");
+    expect(formatProgressSuffix({ phase: "finishing" })).toBe("收尾中");
+    expect(formatProgressSuffix({ phase: "started", label: "侦察" })).toBe("运行中");
+    expect(formatProgressSuffix({ phase: "model" })).toBeUndefined();
+    expect(formatProgressSuffix(undefined)).toBeUndefined();
+    expect(formatProgressSuffix("junk")).toBeUndefined();
+  });
+
+  it("ledgerRunningItems：运行中官方任务显示最新 progress 摘要（每任务一条），信箱不可读退回纯时长", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "hb-sl-prog-"));
+    const dbPath = path.join(dir, "ledger.db");
+    try {
+      const ledger = openLedgerAt(dbPath);
+      ledger.append({
+        id: "official:run-p1",
+        harness: "official",
+        source: "official-subagent",
+        status: "running",
+        sessionId: "subagent:main:p1",
+        title: "长任务",
+        startedAt: "2026-12-12T00:00:00.000Z",
+      });
+      const mb = ledger.mailbox();
+      // 同 corrId 两条 progress：聚合只取最新（finishing）
+      mb.insert({ msgId: "g1", type: "task.progress", corrId: "run-p1", toAgent: "*", ts: 1000, payload: { taskId: "official:run-p1", phase: "started" } });
+      mb.insert({ msgId: "g2", type: "task.progress", corrId: "run-p1", toAgent: "*", ts: 2000, payload: { taskId: "official:run-p1", phase: "finishing", tokensSoFar: 3200 } });
+      const items = ledgerRunningItems({ ledgerDbPath: dbPath });
+      expect(items).toHaveLength(1);
+      expect(items[0].name).toBe("官方·长任务");
+      expect(items[0].detail).toContain("收尾中·3.2k tok");
+      expect(items[0].detail).not.toContain("运行中");
+      rmSync(dir, { recursive: true, force: true });
+    } finally {
+      // openLedgerAt 进程内缓存：显式关闭防 fd 泄漏
+      try {
+        openLedgerAt(dbPath).close();
+      } catch {
+        // ignore
+      }
+    }
   });
 });

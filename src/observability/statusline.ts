@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { openLedgerAt } from "../core/ledger.js";
+import type { MessageRecord } from "../core/mailbox.js";
 import { expandHome } from "../core/adapters.js";
 import { EXEC_TTL_MS, parseEntryTime } from "../assistant/taskboard-auto.js";
 
@@ -44,6 +45,41 @@ function snippet(s: string, n: number): string {
 
 const MAX_ITEMS = 5;
 
+/**
+ * v0.5-comm（P1）：official:<runId> → runId（即消息 corrId）。
+ * official:sk:<hash>（无 runId 的会话派生 id）与 official:unknown 无 corrId，返回 undefined。
+ */
+export function officialRunIdOf(taskId: string): string | undefined {
+  if (!taskId.startsWith("official:")) return undefined;
+  if (taskId.startsWith("official:sk:") || taskId === "official:unknown") return undefined;
+  return taskId.slice("official:".length) || undefined;
+}
+
+/** v0.5-comm（P1）progress 相位 → 状态行中文标签（查询侧每任务只取最新一条，防刷屏） */
+const PROGRESS_PHASE_LABELS: Record<string, string> = {
+  started: "运行中",
+  finishing: "收尾中",
+};
+
+/**
+ * v0.5-comm（P1）progress 消息 payload → 状态行摘要后缀：
+ * finishing + 累计 token → 「收尾中·3.2k tok」；started → 「运行中」；
+ * 未知相位 / 无 payload 返回 undefined（状态行退回纯时长显示）。
+ */
+export function formatProgressSuffix(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== "object") return undefined;
+  const phase = (payload as { phase?: unknown }).phase;
+  if (typeof phase !== "string") return undefined;
+  const label = PROGRESS_PHASE_LABELS[phase];
+  if (!label) return undefined;
+  const tokens = (payload as { tokensSoFar?: unknown }).tokensSoFar;
+  if (typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0) {
+    const k = (tokens / 1000).toFixed(1).replace(/\.0$/, "");
+    return `${label}·${k}k tok`;
+  }
+  return label;
+}
+
 /** harness 台账 running 任务（pid 存活校验，死进程剔除；v0.5-phase1 官方任务纳入 + 同 sessionKey 去重） */
 export function ledgerRunningItems(sources: StatusLineSources): RunningItem[] {
   if (!sources.ledgerDbPath) return [];
@@ -53,6 +89,15 @@ export function ledgerRunningItems(sources: StatusLineSources): RunningItem[] {
       sources.ledgerLegacyFile ? { legacyFile: sources.ledgerLegacyFile } : undefined,
     );
     const recs = ledger.latest({ status: "running" }, 50);
+    // v0.5-comm（P1）状态行聚合：运行中官方任务的最新 progress 摘要（latestProgressByCorr
+    // 每 corrId 只回最新一条——查询侧保证每任务只显最新进度，防刷屏）；信箱不可读 fail-open 退回纯时长
+    let progressByCorr: Map<string, MessageRecord> | undefined;
+    try {
+      const corrIds = recs.map((r) => officialRunIdOf(r.id)).filter((x): x is string => !!x);
+      if (corrIds.length > 0) progressByCorr = ledger.mailbox().latestProgressByCorr(corrIds);
+    } catch {
+      progressByCorr = undefined;
+    }
     // v0.5-phase1 双源去重：同一 sessionKey（sessionId）只显示一条（官方 session 模式多 run 共享
     // 同一 child sessionKey；插件 retry/fork 复用同子会话同理），保留最新一条（latest 已按时间倒序）
     const seenSessionKeys = new Set<string>();
@@ -65,12 +110,15 @@ export function ledgerRunningItems(sources: StatusLineSources): RunningItem[] {
       const dedupeKey = r.sessionId ?? r.id;
       if (seenSessionKeys.has(dedupeKey)) continue;
       seenSessionKeys.add(dedupeKey);
+      const corrId = officialRunIdOf(r.id);
+      const progSuffix = corrId ? progressByCorr?.get(corrId) : undefined;
+      const progress = progSuffix ? formatProgressSuffix(progSuffix.payload) : undefined;
       items.push({
         name:
           r.source === "official-subagent"
             ? `官方·${snippet(r.title || r.id, 20)}`
             : `${r.harness}·${snippet(r.title || r.prompt || r.id, 20)}`,
-        detail: formatElapsed(r.startedAt),
+        detail: [formatElapsed(r.startedAt), progress].filter((x): x is string => !!x).join(" · "),
       });
     }
     return items;
