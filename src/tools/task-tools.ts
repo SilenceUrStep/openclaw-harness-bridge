@@ -13,6 +13,11 @@ import { Type } from "typebox";
 import { expandHome, resolveDataDir, type BridgeConfig } from "../core/adapters.js";
 import { resolveRoute, resolvePolicy } from "../runner/routing.js";
 import { resolveWorkspace, silentDeadZoneWarning } from "../runner/runner.js";
+import {
+  buildThinShellResponse,
+  isThinShellTarget,
+  resolveDelegateBackend,
+} from "../runner/thin-shell.js";
 import { WorktreeDecision, planWorktree, createWorktree } from "../runner/worktree.js";
 import { DispatchMeta, DispatchResult } from "../runner/resilience.js";
 import path from "node:path";
@@ -59,7 +64,7 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
           name: "harness_run",
           label: "Harness Run",
           description:
-            "把编码任务委派给指定 harness。默认后台执行（台账记录，完成后可用 harness_status 查询）；wait=true 同步等待并返回输出尾部。v0.4.3：harness 可省略，按 taskType 的 capabilities 路由或 routing.default 兜底；失败自动重试（默认 1 次）+ harness 不可用时按降级链接管，全程记事件台账。",
+            "把编码任务委派给指定 harness。默认后台执行（台账记录，完成后可用 harness_status 查询）；wait=true 同步等待并返回输出尾部。v0.4.3：harness 可省略，按 taskType 的 capabilities 路由或 routing.default 兜底；失败自动重试（默认 1 次）+ harness 不可用时按降级链接管，全程记事件台账。v0.5-phase2 双轨（delegate.backend，默认 official-acp）：opencode 目标走薄壳直派——返回 sessions_spawn 调用计划（runtime=acp, agentId=opencode），你必须立即按返回体 instruction 原样执行该 spawn；plugin-runner 回退走插件 runner。",
           parameters: Type.Object({
             harness: Type.Optional(
               Type.String({ description: "adapter id（见 harness_list）；省略时按 taskType/路由配置选择" }),
@@ -118,8 +123,48 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
             const ledger = deps.openLedger(cfg);
             const wait = params.wait === true;
 
+            // manual retryOf（fork-before-retry）保持 0.4.2 语义：仅首次派发生效。
+            // v0.5-phase2 前移：薄壳直派分支同样需要 forkFromSessionId（→ ACP resume），且与 worktree/工作区无依赖
+            let forkFromSessionId: string | undefined;
+            let cliResumeSessionId = params.resumeSessionId;
+            if (params.retryOf) {
+              const old = ledger.getById(params.retryOf);
+              if (!old) return { error: `retryOf 任务不存在: ${params.retryOf}` };
+              if (!["failed", "timeout", "lost"].includes(old.status)) {
+                return { error: `仅失败任务可重试（原任务状态: ${old.status}）` };
+              }
+              if (!old.sessionId) return { error: "原任务无 sessionId，无法 fork 续跑" };
+              forkFromSessionId = old.sessionId;
+            }
+
             // v0.4.4 工作区三级解析：显式 cwd > globalWorkspace 兜底 > serve 进程默认（不再兜底插件数据目录）
             let ws = resolveWorkspace(params.cwd, cfg.globalWorkspace);
+
+            // v0.5-phase2（RFC T2.2/T2.3）双轨分流：delegate.backend=official-acp（默认）且路由目标在
+            // 薄壳白名单（当前仅 opencode）→ 薄壳直派：不落 running 台账、不建 worktree，参数整形+
+            // 指令翻译后由调用方 agent 执行官方 sessions_spawn（插件侧无 ACP 派发权——2026-12-10 审计实锤）；
+            // 官方任务由阶段 1 采集器投影入台账（source=official-subagent）。
+            // plugin-runner（配置回退）或非白名单目标（dsh/echo 等）走原 runner 链路不动。
+            if (resolveDelegateBackend(cfg) === "official-acp" && isThinShellTarget(route.harness)) {
+              return buildThinShellResponse({
+                adapterId: route.harness,
+                prompt: params.prompt,
+                cwd: ws.cwd,
+                cwdSource: ws.source,
+                timeoutMs: resolveTaskTimeout({
+                  explicitTimeoutMs: params.timeoutMs,
+                  taskType: params.taskType,
+                  defaultTimeoutMs: cfg.defaultTimeoutMs,
+                  defaultTimeoutByTaskType: cfg.defaultTimeoutByTaskType,
+                  maxDurationMs: cfg.timeouts?.maxDurationMs,
+                  isHttp: false,
+                }).timeoutMs,
+                resumeSessionId: cliResumeSessionId,
+                retryResumeSessionId: forkFromSessionId,
+                wait,
+                worktreeRequested: params.worktree === true,
+              });
+            }
 
             // v0.4.8 worktree 隔离：请求 worktree 且开关开启 → 建独立 worktree 接管 cwd（后续重试/降级同样在 worktree 内执行）；
             // 未开开关 / 无 cwd / 非 git 仓库 / 创建失败 → 降级为普通执行（原因记台账 worktree 事件）
@@ -140,19 +185,6 @@ export function buildTaskTools(deps: ToolDeps, tool: any) {
                   worktreePlan = { action: "degrade", reason: created.reason ?? "worktree 创建失败，降级为普通执行" };
                 }
               }
-            }
-
-            // manual retryOf（fork-before-retry）保持 0.4.2 语义：仅首次派发生效
-            let forkFromSessionId: string | undefined;
-            let cliResumeSessionId = params.resumeSessionId;
-            if (params.retryOf) {
-              const old = ledger.getById(params.retryOf);
-              if (!old) return { error: `retryOf 任务不存在: ${params.retryOf}` };
-              if (!["failed", "timeout", "lost"].includes(old.status)) {
-                return { error: `仅失败任务可重试（原任务状态: ${old.status}）` };
-              }
-              if (!old.sessionId) return { error: "原任务无 sessionId，无法 fork 续跑" };
-              forkFromSessionId = old.sessionId;
             }
 
             const policy = resolvePolicy(cfg, route);

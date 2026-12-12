@@ -155,6 +155,19 @@ export interface DoctorScheduleConfig {
   hour?: number;
 }
 
+/** v0.5-phase2（RFC T2.3）委派后端双轨：official-acp（编码默认值）| plugin-runner（配置回退，阶段 3 才退役） */
+export type DelegateBackend = "official-acp" | "plugin-runner";
+
+/** v0.5-phase2（RFC T2.3）委派后端双轨配置段：切换/回退只改配置不动代码 */
+export interface DelegateConfig {
+  /**
+   * official-acp（默认）：opencode 目标走薄壳直派（参数整形+指令翻译 → 调用方执行官方
+   * sessions_spawn，台账投影 source=official-subagent）；plugin-runner：配置回退，走插件
+   * http/cli runner（台账 source=harness-bridge），官方 ACP 有坑时随时切回。
+   */
+  backend?: DelegateBackend;
+}
+
 export interface BridgeConfig {
   dataDir?: string;
   adaptersDir?: string;
@@ -167,8 +180,10 @@ export interface BridgeConfig {
   defaultTimeoutMs?: number;
   /** v0.4.4 taskType → 默认超时毫秒映射（未显式传 timeoutMs 时覆盖内置默认：coding 45min，其余 10min） */
   defaultTimeoutByTaskType?: Record<string, number>;
-  /** v0.4.3 能力路由 + 重试降级（不配置则行为与 0.4.2 一致） */
+  /** v0.4.3 能力路由 + 重试降级（不配置则行为与 0.4.2 一致）；v0.5-phase2 增 mode 回合路由注入 */
   routing?: RoutingConfig;
+  /** v0.5-phase2 委派后端双轨（backend 默认 official-acp：opencode 薄壳直派官方 ACP；plugin-runner=配置回退） */
+  delegate?: DelegateConfig;
   /** v0.4.3 定时探活 + 状态变化告警（默认开启，间隔 5 分钟） */
   healthWatchdog?: WatchdogConfig;
   /** http 任务超时两级判定（idleTimeoutMs/maxDurationMs/sessionCheckMaxRetries） */

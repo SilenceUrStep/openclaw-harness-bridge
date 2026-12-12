@@ -131,6 +131,16 @@ const configSchema = Type.Object({
         "v0.4.8 宿主版本覆盖：设置后 selfcheck/doctor 直接采用该版本号，跳过特性检测（旧宿主无版本 API 时用，如 \"2026.7.1-2\"）",
     }),
   ),
+  delegate: Type.Optional(
+    Type.Object({
+      backend: Type.Optional(
+        Type.Union([Type.Literal("official-acp"), Type.Literal("plugin-runner")], {
+          description:
+            "v0.5-phase2 委派后端双轨，默认 official-acp：opencode 目标 harness_run 薄壳直派（返回 sessions_spawn 调用计划由调用方执行，台账 source=official-subagent）；plugin-runner 为配置回退走插件 http/cli runner（source=harness-bridge），切换/回退只改配置不动代码",
+        }),
+      ),
+    }),
+  ),
   routing: Type.Optional(
     Type.Object({
       mode: Type.Optional(
