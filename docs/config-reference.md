@@ -37,6 +37,7 @@ the same source the `harness_doctor` config check uses (`src/lifecycle/doctor.ts
 | `dailyReport.hour` | `21` | v0.4.6 push hour (Asia/Shanghai), once per day |
 | `healthWatchdog.enabled` | `true` | v0.4.3 periodic adapter health probing |
 | `healthWatchdog.intervalMs` | `300000` | v0.4.3 probe interval ms (5 min) |
+| `routing.mode` | `guided` | v0.5-phase2 turn routing-injection mode. `guided` (default, also when unset) injects a short delegation-routing prompt on idle turns (coding → official ACP `sessions_spawn(runtime:"acp", agentId:"opencode")`; chores/retrieval → `harness_run harness="dsh"`; pure reasoning → native subagent) and keeps the running-task list on turns that have tasks (list wins, never both — bounded context growth); `manual` restores the v0.4 behavior (zero injection when idle) |
 | `routing.retryAttempts` | `1` when a `routing` section exists; `0` (no retry/fallback, v0.4.2 behavior) when the section is absent | v0.4.3 same-harness auto-retry count after failure |
 | `routing.default` | *(none — capabilities / taskType routing decides)* | v0.4.3 default harness when nothing matches |
 | `routing.rules` | *(none — capability-based routing)* | v0.4.3 taskType → harness routing rule overrides |
