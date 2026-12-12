@@ -5,8 +5,6 @@ import { spawnAlert } from "../core/alert-spawn.js";
 import type { Adapter } from "../core/adapters.js";
 import type { Ledger, TaskRecord, TaskStatus, TimeoutSource, WorkspaceSource } from "../core/ledger.js";
 import { classifyFailure, failureAdvice } from "./resilience.js";
-import type { WakeAgentOptions } from "../assistant/wake-agent.js";
-import { wakeAgent } from "../assistant/wake-agent.js";
 
 /** v0.4.7 时间戳 id 生成（taskId / dsh sessionId 共用）：hb_20260101T000000Z_ab12 */
 export function timestampId(prefix: string, randLen = 4, now: Date = new Date()): string {
@@ -68,8 +66,6 @@ export interface RunOptions {
   ledger: Ledger;
   tasksDir: string;
   notifyCommand?: string;
-  /** v0.4.12 任务终态唤醒 agent（openclaw system event 注入）；缺省不注入 */
-  wakeAgent?: WakeAgentOptions;
   /** v0.4.3 后台任务终态回调（重试/降级编排用）；wait=true 不触发 */
   onFinal?: (rec: TaskRecord) => void;
 }
@@ -174,30 +170,28 @@ export function resolveWorkspace(
 
 /**
  * v0.4.13 静默死区修复：成功通知阈值默认 1 分钟（原 5 分钟）。
- * wakeAgent 默认关闭时成功通知是编排方唯一的完成信号，5 分钟门槛曾造成
- * 「5 分钟内完成 → 通知跳过 + agent 不被唤醒」的静默死区，故降为 60s。
+ * 成功通知是编排方唯一的完成信号（v0.5-phase3 起终态唤醒 agent 已随 wake-agent 退役），
+ * 5 分钟门槛曾造成「5 分钟内完成 → 通知跳过」的静默死区，故降为 60s。
  */
 export const DEFAULT_SUCCESS_NOTIFY_MIN_MS = 60_000;
 
 /**
  * v0.4.13 静默死区修复：派单时静默预警文案（harness_run 响应内联，纯提示不阻断派发）。
- * wakeAgent 默认关闭且任务时长可能低于成功通知门槛时，任务完成后编排方
- * 可能收不到任何完成信号（成功通知被门槛跳过 + agent 不被唤醒）。
+ * 任务时长可能低于成功通知门槛时，任务完成后编排方可能收不到任何完成信号
+ * （成功通知被门槛跳过）。
  */
 export const SILENT_DEAD_ZONE_WARNING =
-  "⚠️ 静默风险：此任务完成后编排方可能收不到任何完成信号（wakeAgent 未开启且时长可能低于成功通知门槛）。请同步等待或登记自动跟进。";
+  "⚠️ 静默风险：此任务完成后编排方可能收不到任何完成信号（时长可能低于成功通知门槛）。请同步等待或登记自动跟进。";
 
 /**
  * v0.4.13 静默死区预警判定（纯函数，派单时刻调用）：
- * wakeAgent.enabled !== true（默认关闭）且任务为短任务（无预估时长或预估 ≤ 成功通知门槛；
+ * 任务为短任务（无预估时长或预估 ≤ 成功通知门槛；
  * 门槛 ≤0 即禁用成功通知时视为必然静默）→ 返回警告文案，否则 undefined。
  */
 export function silentDeadZoneWarning(input: {
-  wakeAgentEnabled?: boolean;
   estimatedDurationMs?: number | null;
   successNotifyMinDurationMs?: number;
 }): string | undefined {
-  if (input.wakeAgentEnabled === true) return undefined;
   const threshold = input.successNotifyMinDurationMs ?? DEFAULT_SUCCESS_NOTIFY_MIN_MS;
   if (threshold <= 0) return SILENT_DEAD_ZONE_WARNING;
   const estimate = input.estimatedDurationMs;
@@ -330,7 +324,6 @@ export function notify(
   notifyCommand: string | undefined,
   rec: TaskRecord,
   successNotifyMinDurationMs?: number,
-  wakeCfg?: WakeAgentOptions,
 ): void {
   // v0.4.13 成功通知：任务时长 ≥ 阈值（默认 1 分钟）才推，≤0 禁用
   if (rec.status === "success") {
@@ -338,8 +331,6 @@ export function notify(
     if (minMs <= 0) return;
     if ((rec.durationMs ?? 0) < minMs) return;
     if (notifyCommand) notifySuccess(notifyCommand, rec);
-    // v0.4.12 长任务成功后唤醒编排 agent（同门槛：短任务不唤醒）
-    wakeAgent(rec, wakeCfg);
     return;
   }
   // 失败/超时终态通知（60s 节流见下）
@@ -354,8 +345,6 @@ export function notify(
   const suppressed = st?.suppressed ?? 0;
   const suppressedIds = st?.suppressedIds ?? [];
   notifyState.set(key, { lastTs: now, suppressed: 0, suppressedIds: [] });
-  // v0.4.12 失败/超时后唤醒编排 agent（跟随节流窗口：抑制的不注入；通知送达结果不影响注入）
-  wakeAgent(rec, wakeCfg);
   if (!notifyCommand) return;
   // v0.4.3 超时类失败（failReason 含 timeout）告警附建议：任务过大请拆分
   const advice = failureAdvice(classifyFailure(rec));
@@ -551,7 +540,7 @@ export function runTask(opts: RunOptions): TaskRecord {
     clearTimeout(timer);
     const rec = finalize(withPid, "failed", null, null, startedMs, null, logFile, err.message);
     opts.ledger.append(rec);
-    notify(opts.notifyCommand, rec, opts.successNotifyMinDurationMs, opts.wakeAgent);
+    notify(opts.notifyCommand, rec, opts.successNotifyMinDurationMs);
     try {
       opts.onFinal?.(rec);
     } catch {
@@ -573,7 +562,7 @@ export function runTask(opts: RunOptions): TaskRecord {
       logFile,
     );
     opts.ledger.append(rec);
-    notify(opts.notifyCommand, rec, opts.successNotifyMinDurationMs, opts.wakeAgent);
+    notify(opts.notifyCommand, rec, opts.successNotifyMinDurationMs);
     try {
       opts.onFinal?.(rec);
     } catch {

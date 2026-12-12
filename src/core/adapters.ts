@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PermissionAskConfig, WakeAgentOptions } from "./types.js";
+import type { PermissionAskConfig } from "./types.js";
 
 /** 插件包根目录（本文件编译后在 dist/lib/，回退两级到包根） */
 export const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -117,12 +117,6 @@ export interface RoutingConfig {
 }
 
 /** v0.4.3 定时探活配置段 */
-export interface WatchdogConfig {
-  enabled?: boolean;
-  /** 探活间隔毫秒，默认 300000（5 分钟） */
-  intervalMs?: number;
-}
-
 /** 会话核查告警阈值配置段（v0.5-phase3 起 http 专属两级判定已随 http runner 退役） */
 export interface RunTimeoutsConfig {
   /** 连续会话核查仍 running 的告警阈值次数，默认 3 */
@@ -180,14 +174,10 @@ export interface BridgeConfig {
   routing?: RoutingConfig;
   /** v0.5-phase2 委派后端双轨（backend 默认 official-acp：opencode 薄壳直派官方 ACP；plugin-runner=配置回退） */
   delegate?: DelegateConfig;
-  /** v0.4.3 定时探活 + 状态变化告警（默认开启，间隔 5 分钟） */
-  healthWatchdog?: WatchdogConfig;
   /** 会话核查告警阈值（sessionCheckMaxRetries） */
   timeouts?: RunTimeoutsConfig;
   /** v0.4.12 OpenCode 权限 ask 人工批准通道（enabled 默认 true，timeoutMs 挂起超时默认 30 分钟自动 reject） */
   permissionAsk?: PermissionAskConfig;
-  /** v0.4.12 任务终态唤醒编排 agent（openclaw system event 注入；enabled 默认 true，timeoutMs 默认 15000） */
-  wakeAgent?: WakeAgentOptions;
   /** v0.4.5 agent 层操作日志开关（默认开启，false 关闭） */
   agentOpsLogEnabled?: boolean;
   /** v0.4.5 agent 层操作日志文件路径，默认 <dataDir>/agent-ops.log */
@@ -202,10 +192,8 @@ export interface BridgeConfig {
   worktree?: WorktreeConfig;
   /** v0.4.8 doctor 定时体检（默认开启，每天 8 点 Asia/Shanghai，异常项经 notifyCommand 推送） */
   doctorSchedule?: DoctorScheduleConfig;
-  /** v0.4.8 宿主版本覆盖：设置后 selfcheck/doctor 直接采用该版本号，跳过特性检测（旧宿主无版本 API 时用） */
+  /** v0.4.8 宿主版本覆盖：设置后 doctor 直接采用该版本号，跳过特性检测（旧宿主无版本 API 时用） */
   hostVersionOverride?: string;
-  /** v0.4.10 观测采样器（enabled 默认 false——不配置则完全不启动采样定时器；archiveDays 归档保留天数默认 30） */
-  sampler?: { enabled?: boolean; archiveDays?: number };
   /** v0.4.13 首次加载有感引导（onboarding 默认 false；true 时首次加载探测 harness，全不可用经 notifyCommand 推 Quick Start 指引，仅一次） */
   firstRun?: { onboarding?: boolean };
   /** v0.4 出站消息追加后台任务状态行（默认开启，false 关闭） */
@@ -214,8 +202,6 @@ export interface BridgeConfig {
   taskboardFile?: string;
   /** v0.4.1 每回合 agent_turn_prepare 注入后台任务清单（默认开启，false 关闭） */
   turnPrepareEnabled?: boolean;
-  /** v0.4.1 进程内观测采样器（默认开启，false 关闭） */
-  metricsEnabled?: boolean;
   /** v0.4.1 task_event 事件流水保留天数，默认 30，0=不清理 */
   eventRetentionDays?: number;
   /** v0.5-phase1 观测投影开关（默认开启）：官方子代理/ACP run 投影进台账/状态行/告警/日报 */

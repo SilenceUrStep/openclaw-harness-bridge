@@ -161,6 +161,6 @@ describe("ONBOARDING_QUICKSTART（指引文案）", () => {
     expect(ONBOARDING_QUICKSTART).toContain("opencode serve");
     expect(ONBOARDING_QUICKSTART).toContain("dsh");
     expect(ONBOARDING_QUICKSTART).toContain("notifyCommand");
-    expect(ONBOARDING_QUICKSTART).toContain("wakeAgent");
+    expect(ONBOARDING_QUICKSTART).toContain("successNotifyMinDurationMs");
   });
 });

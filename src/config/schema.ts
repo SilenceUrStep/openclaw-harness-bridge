@@ -49,23 +49,6 @@ const configSchema = Type.Object({
       description: "v0.4.1 每回合 agent_turn_prepare 注入后台任务清单（默认开启，无任务零注入）",
     }),
   ),
-  metricsEnabled: Type.Optional(
-    Type.Boolean({
-      description: "v0.4.1 进程内观测采样器：内存/事件循环延迟每分钟采样，环形缓冲24h（默认开启）",
-    }),
-  ),
-  sampler: Type.Optional(
-    Type.Object({
-      enabled: Type.Optional(
-        Type.Boolean({
-          description: "v0.4.10 观测采样器开关，默认关闭；开启后每分钟采样并按天归档",
-        }),
-      ),
-      archiveDays: Type.Optional(
-        Type.Number({ description: "v0.4.10 采样归档保留天数，超期归档文件自动清理" }),
-      ),
-    }),
-  ),
   eventRetentionDays: Type.Optional(
     Type.Number({
       description: "v0.4.1 task_event 事件流水保留天数，默认 30，0 表示不清理",
@@ -128,7 +111,7 @@ const configSchema = Type.Object({
   hostVersionOverride: Type.Optional(
     Type.String({
       description:
-        "v0.4.8 宿主版本覆盖：设置后 selfcheck/doctor 直接采用该版本号，跳过特性检测（旧宿主无版本 API 时用，如 \"2026.7.1-2\"）",
+        "v0.4.8 宿主版本覆盖：设置后 doctor 直接采用该版本号，跳过特性检测（旧宿主无版本 API 时用，如 \"2026.7.1-2\"）",
     }),
   ),
   delegate: Type.Optional(
@@ -174,14 +157,6 @@ const configSchema = Type.Object({
       ),
     }),
   ),
-  healthWatchdog: Type.Optional(
-    Type.Object({
-      enabled: Type.Optional(Type.Boolean({ description: "v0.4.3 定时探活开关，默认开启" })),
-      intervalMs: Type.Optional(
-        Type.Number({ description: "v0.4.3 探活间隔毫秒，默认 300000（5 分钟）" }),
-      ),
-    }),
-  ),
   timeouts: Type.Optional(
     Type.Object({
       sessionCheckMaxRetries: Type.Optional(
@@ -221,27 +196,6 @@ const configSchema = Type.Object({
         Type.Boolean({
           description:
             "v0.5-phase1 官方子代理观测投影开关（默认 true）：经官方 typed hooks（subagent_spawned/progress/ended）把官方子代理与 ACP run 投影进台账/状态行/失败告警/成本日报；false 关闭采集",
-        }),
-      ),
-    }),
-  ),
-  wakeAgent: Type.Optional(
-    Type.Object({
-      enabled: Type.Optional(
-        Type.Boolean({
-          description:
-            "v0.4.12 任务终态唤醒编排 agent 开关，默认 false（默认关闭，存在同会话 writer 竞争等不稳定因素，显式配置 true 启用）；终态通知送达后经 openclaw system event 注入单行唤醒文本（成功需达 successNotifyMinDurationMs 门槛）",
-        }),
-      ),
-      timeoutMs: Type.Optional(
-        Type.Number({
-          description: "v0.4.12 openclaw 注入超时毫秒，默认 15000；CLI 不可用时仅告警跳过（fail-open）",
-        }),
-      ),
-      sessionKey: Type.Optional(
-        Type.String({
-          description:
-            "v0.4.12 注入目标会话 key（如 agent:main:openclaw-weixin:direct:xxx），缺省=agent main session；定向唤醒用户可见会话时配置",
         }),
       ),
     }),

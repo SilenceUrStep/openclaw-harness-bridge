@@ -5,7 +5,6 @@ import { resolveDataDir } from "../core/adapters.js";
 import { diagnoseBinary } from "../observability/diagnose.js";
 import { openDriverSync } from "../core/ledger.js";
 import { probeAllAdapters, type AdapterStatus } from "./health.js";
-import { detectHostVersion, type HostVersionApi } from "../observability/selfcheck.js";
 import { listWorktreeTaskIds, worktreeDir } from "../runner/worktree.js";
 
 /**
@@ -21,6 +20,35 @@ import { listWorktreeTaskIds, worktreeDir } from "../runner/worktree.js";
  */
 
 export type DoctorLevel = "ok" | "warn" | "error";
+
+/** 宿主版本探测 API 形状（v0.5-phase3 自 selfcheck.ts 迁入，随 selfcheck 退役保留 doctor 所需） */
+export interface HostVersionApi {
+  openclawVersion?: unknown;
+  version?: unknown;
+  hostVersion?: unknown;
+}
+
+/**
+ * 宿主版本探测：hostVersionOverride 配置（v0.4.8）显式设置时直接采用（跳过特性检测，
+ * 旧宿主无版本 API 时用）；否则按特性检测优先级 api 字段 → OPENCLAW_VERSION →
+ * openclaw/package.json 动态 import → unknown。
+ */
+export async function detectHostVersion(api?: HostVersionApi, override?: string): Promise<string> {
+  if (typeof override === "string" && override.trim()) return override.trim();
+  for (const v of [api?.openclawVersion, api?.version, api?.hostVersion]) {
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  if (process.env.OPENCLAW_VERSION?.trim()) return process.env.OPENCLAW_VERSION.trim();
+  try {
+    // 特性检测：宿主是否导出 package.json subpath（旧版未导出 → 回落 unknown）
+    const spec = "openclaw/package.json";
+    const mod = (await import(spec)) as { version?: string };
+    if (typeof mod?.version === "string" && mod.version.trim()) return mod.version.trim();
+  } catch {
+    // 旧版宿主未导出 package.json subpath → 回落
+  }
+  return "unknown";
+}
 
 export interface DoctorCheck {
   name: string;
@@ -370,7 +398,6 @@ export const CONFIG_KEY_TABLE: ConfigKeyInfo[] = [
   { key: "statusLineEnabled", defaultValue: "true", description: "出站消息追加后台任务状态行", get: (c) => c.statusLineEnabled },
   { key: "taskboardFile", defaultValue: "(none — 状态行只用台账)", description: "markdown taskboard 路径（状态行/自动登记）", get: (c) => c.taskboardFile },
   { key: "turnPrepareEnabled", defaultValue: "true", description: "每回合注入后台任务清单", get: (c) => c.turnPrepareEnabled },
-  { key: "metricsEnabled", defaultValue: "true", description: "进程内观测采样器", get: (c) => c.metricsEnabled },
   { key: "eventRetentionDays", defaultValue: "30", description: "task_event 保留天数（0=不清理）", get: (c) => c.eventRetentionDays },
   { key: "agentOpsLogEnabled", defaultValue: "true", description: "agent 层操作日志开关", get: (c) => c.agentOpsLogEnabled },
   { key: "agentOpsLogFile", defaultValue: "<dataDir>/agent-ops.log", description: "agent 层操作日志文件", get: (c) => c.agentOpsLogFile },
@@ -378,8 +405,6 @@ export const CONFIG_KEY_TABLE: ConfigKeyInfo[] = [
   { key: "agentOpsLogKeep", defaultValue: "7", description: "agent-ops 日志轮转保留份数", get: (c) => c.agentOpsLogKeep },
   { key: "dailyReport.enabled", defaultValue: "true", description: "台账日报推送开关", get: (c) => c.dailyReport?.enabled },
   { key: "dailyReport.hour", defaultValue: "21", description: "日报推送时刻（Asia/Shanghai 小时）", get: (c) => c.dailyReport?.hour },
-  { key: "healthWatchdog.enabled", defaultValue: "true", description: "定时探活开关", get: (c) => c.healthWatchdog?.enabled },
-  { key: "healthWatchdog.intervalMs", defaultValue: "300000", description: "探活间隔毫秒", get: (c) => c.healthWatchdog?.intervalMs },
   { key: "delegate.backend", defaultValue: "official-acp（未配置时）", description: "v0.5-phase2 委派后端双轨（official-acp=opencode 薄壳直派官方 ACP；plugin-runner=插件 runner 配置回退）", get: (c) => c.delegate?.backend },
   { key: "routing.mode", defaultValue: "guided（未配置时）", description: "v0.5-phase2 回合路由注入模式（guided=无任务回合注入委派路由提示；manual=现状零注入）", get: (c) => c.routing?.mode },
   { key: "routing.retryAttempts", defaultValue: "1（配置了 routing 段时；未配置段=0 不重试）", description: "失败后同 harness 自动重试次数", get: (c) => c.routing?.retryAttempts },
@@ -391,8 +416,6 @@ export const CONFIG_KEY_TABLE: ConfigKeyInfo[] = [
   { key: "doctorSchedule.enabled", defaultValue: "true", description: "v0.4.8 doctor 定时体检开关", get: (c) => c.doctorSchedule?.enabled },
   { key: "doctorSchedule.hour", defaultValue: "8", description: "v0.4.8 体检时刻（Asia/Shanghai 小时）", get: (c) => c.doctorSchedule?.hour },
   { key: "hostVersionOverride", defaultValue: "(none — 特性检测自动探测)", description: "v0.4.8 宿主版本覆盖（旧宿主无版本 API 时直接采用该值）", get: (c) => c.hostVersionOverride },
-  { key: "sampler.enabled", defaultValue: "false", description: "v0.4.10 观测采样器开关（默认关闭=完全不启动采样定时器）", get: (c) => c.sampler?.enabled },
-  { key: "sampler.archiveDays", defaultValue: "30", description: "v0.4.10 采样按天归档保留天数", get: (c) => c.sampler?.archiveDays },
   { key: "firstRun.onboarding", defaultValue: "false", description: "v0.4.13 首次加载有感引导开关（开启后首次加载探测 harness，全不可用经 notifyCommand 推 Quick Start 指引，仅一次）", get: (c) => c.firstRun?.onboarding },
 ];
 
