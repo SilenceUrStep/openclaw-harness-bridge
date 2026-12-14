@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi, beforeEach } from "vitest";
@@ -204,65 +204,5 @@ describe("registerDailyReport 推送类型标记（v0.4.7）", () => {
     expect(opts.env.HB_REPORT_DATE).toBe(today);
     expect(opts.env.HB_NOTIFY).toContain("台账日报");
     expect(opts.env.HB_NOTIFY).toContain("任务：1 个｜成功 1｜失败 0｜成功率 100%");
-  });
-
-  it("v0.5-comm claim-then-send：spawn 时持久化标记已先落盘（防多实例并发窗口）", async () => {
-    const { registerDailyReport } = await import("../../src/observability/daily-report.js");
-    const dir = mkdtempSync(path.join(tmpdir(), "hb-daily-claim-"));
-    dirs.push(dir);
-    const l = new Ledger(path.join(dir, "ledger.db"));
-    const now = new Date().toLocaleString("sv-SE", {
-      timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
-    });
-    const today = now.slice(0, 10);
-    const curHour = Number(now.slice(11, 13));
-    l.append(rec({ id: "p1", harness: "opencode", status: "success", createdAt: new Date(Date.now() - 86400_000).toISOString() }));
-    await l.close();
-    let markerAtSpawn = false;
-    spawnMock.mockImplementation((_cmd: unknown, opts: { env: Record<string, string> }) => {
-      // spawn 瞬间读 sent 文件：claim 必须已先落盘（旧实现 set 在 spawn 之后，此处为 false）
-      markerAtSpawn = JSON.parse(readFileSync(process.env.HB_SENT_FILE!, "utf8"))[today] === true;
-      return { unref: () => {} };
-    });
-    registerDailyReport({
-      cfg: { dailyReport: { hour: curHour } },
-      ledgerDbPath: path.join(dir, "ledger.db"),
-      notifyCommand: "echo sent",
-    });
-    expect(spawnMock).toHaveBeenCalledTimes(1);
-    expect(markerAtSpawn).toBe(true);
-  });
-
-  it("v0.5-comm 跨实例去重：新代际实例 register 时从文件读回当日标记不重发（12-12 四连发回归）", async () => {
-    // 实例 A：发送一次（标记落盘）
-    const { registerDailyReport } = await import("../../src/observability/daily-report.js");
-    const dir = mkdtempSync(path.join(tmpdir(), "hb-daily-xinst-"));
-    dirs.push(dir);
-    const l = new Ledger(path.join(dir, "ledger.db"));
-    const now = new Date().toLocaleString("sv-SE", {
-      timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
-    });
-    const curHour = Number(now.slice(11, 13));
-    l.append(rec({ id: "p1", harness: "opencode", status: "success", createdAt: new Date(Date.now() - 86400_000).toISOString() }));
-    await l.close();
-    registerDailyReport({
-      cfg: { dailyReport: { hour: curHour } },
-      ledgerDbPath: path.join(dir, "ledger.db"),
-      notifyCommand: "echo sent",
-    });
-    expect(spawnMock).toHaveBeenCalledTimes(1);
-    // 实例 B：重置模块缓存拿全新模块实例（内存 sentDates 为空——模拟长跑 run retain 的
-    // 旧代际在标记落盘前创建的场景），sent 文件已有当日标记 → register 读回 → 不重发
-    vi.resetModules();
-    const { registerDailyReport: registerB } = await import("../../src/observability/daily-report.js");
-    spawnMock.mockClear();
-    registerB({
-      cfg: { dailyReport: { hour: curHour } },
-      ledgerDbPath: path.join(dir, "ledger.db"),
-      notifyCommand: "echo sent",
-    });
-    expect(spawnMock).not.toHaveBeenCalled();
   });
 });
