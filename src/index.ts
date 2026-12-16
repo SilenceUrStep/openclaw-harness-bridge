@@ -2,9 +2,9 @@
  * harness-bridge 插件入口（tool plugin，official Tool Plugin API）。
  *
  * 核心职责：
- * 1. 工具注册——六个面向 agent 的工具（harness_list / harness_doctor / harness_sync_models /
- *    harness_run / harness_status / harness_mount，另有 harness_permission），定义在
- *    toolEntry（下方 defineToolPlugin）内，外层 definePluginEntry 复用其 register。
+ * 1. 工具注册——面向 agent 的工具（harness_list / harness_doctor / harness_sync_models /
+ *    harness_run / harness_status / harness_mount，v0.5-comm 增 mailbox_fetch 信箱消费），
+ *    定义在 toolEntry（下方 defineToolPlugin）内，外层 definePluginEntry 复用其 register。
  * 2. 配置接线——configSchema（JSON Schema）→ BridgeConfig，全部键有默认值（零配置可跑），
  *    全量键/默认值清单见 docs/config-reference.md，harness_doctor 按同一张表做配置审计。
  * 3. 数据目录初始化——resolveDataDir + mkdirSync，默认 ~/.openclaw/harness-bridge，
@@ -25,6 +25,7 @@ import { configSchema } from "./config/schema.js";
 import { buildLifecycleTools } from "./tools/lifecycle-tools.js";
 import { buildConfigTools } from "./tools/config-tools.js";
 import { buildTaskTools } from "./tools/task-tools.js";
+import { buildMailboxTools } from "./tools/mailbox-tools.js";
 import {
   defineToolPlugin,
   getToolPluginMetadata,
@@ -208,6 +209,7 @@ const toolEntry = defineToolPlugin({
       ...buildLifecycleTools(deps, tool),
       ...buildConfigTools(deps, tool),
       ...buildTaskTools(deps, tool),
+      ...buildMailboxTools(deps, tool),
     ];
   },
 });

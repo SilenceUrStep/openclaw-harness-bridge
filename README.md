@@ -139,6 +139,7 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 | `harness_run` | Delegate a task (background + ledger by default; `wait=true` for synchronous runs). Routing to `opencode` with the default `delegate.backend=official-acp` returns a thin-shell official `sessions_spawn` (ACP) call plan for you to execute verbatim; `plugin-runner` fallback covers cli/stdio-rpc harnesses only (dsh / echo / claude-code / codex — the http runner was retired in v0.5) |
 | `harness_status` | Query the task ledger (status / exit code / session id / duration / output tail); v0.4.7 summary mode on by default (one line per task: taskId / harness / status / duration / cost), `summary=false` for the raw JSON; v0.4.11 `events` queries return the latest 50 events by default (`limit` up to 1000, plus `total`/`truncated`) |
 | `harness_mount` | Mount a shared knowledge directory into a harness (`external_directory` allow + `instructions` injection; dry-run/apply, idempotent) |
+| `mailbox_fetch` | v0.5-comm pull-only message mailbox: fetch `task.result` (auto-written by the official collector on terminal settlement, `corrId` = spawn receipt `runId`) and `task.progress` mid-run updates; `markRead=true` claims (queued→delivered, no redelivery), `ack=[msgId]` confirms, `agentId`/`corrId`/`type`/`status` filters, FIFO `limit` (default 20, cap 200) |
 
 > `harness_permission` was removed in v0.5-phase3 — use the official OpenCode ACP permission prompts instead.
 
