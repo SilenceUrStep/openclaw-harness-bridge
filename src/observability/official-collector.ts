@@ -27,6 +27,7 @@
  */
 import type { TaskRecord, TaskStatus } from "../core/ledger.js";
 import type { Ledger } from "../core/ledger.js";
+import type { Mailbox } from "../core/mailbox.js";
 import { spawnAlert, type AlertSpawnOptions } from "../core/alert-spawn.js";
 
 // ---------- 宽松事件形状（对宿主 2026.9.4 / 2026.12.2 双版本 SDK 均可结构赋值） ----------
@@ -113,6 +114,16 @@ export function isFailureOutcome(outcome?: string): boolean {
 }
 
 /**
+ * v0.5-comm（P0）task.result payload 摘要：有 error 取截断 error（300 字符），
+ * 否则「完成：<label>」。payload 只放引用与摘要（taskId 可反查台账），大对象走文件黑板。
+ */
+export function buildResultSummary(error?: string, label?: string): string {
+  const err = error?.trim();
+  if (err) return err.length > 300 ? `${err.slice(0, 300)}…` : err;
+  return label ? `完成：${label}` : "任务结束";
+}
+
+/**
  * lifecycle 流 phase:end 数据 → 官方 outcome 枚举（复用 mapOutcomeToStatus 映射）：
  * 超时终态（timeoutPhase 或 stopReason=timeout，宿主 emitTerminalPhase 对 timeout run
  * 附加 timeoutPhase + error 文本）→ timeout；有 error 文本 → error；aborted →
@@ -157,6 +168,13 @@ export interface OfficialCollectorDeps {
   ledger: () => Ledger;
   /** 失败告警命令（watchdog 同通道）；未配置则只落台账不告警 */
   notifyCommand?: string;
+  /**
+   * v0.5-comm（P0）消息信箱工厂（同库 message 表）：终态结算写 task.result / 相位写 task.progress；
+   * 未接线（mailbox.enabled=false 或调用方不传）时只落台账不写消息
+   */
+  mailbox?: () => Mailbox | undefined;
+  /** v0.5-comm：消息 TTL 毫秒（mailbox.ttlMs，缺省 7 天，由 Mailbox.insert 兜底） */
+  messageTtlMs?: number;
   /** 测试注入时间；默认 Date.now */
   now?: () => number;
   /** 测试注入告警出口；默认 spawnAlert */
@@ -189,6 +207,8 @@ interface PendingRunMeta {
   startedMs: number;
   /** spawn 时登记的 label（告警文案用） */
   label?: string;
+  /** v0.5-comm：spawn 时的请求方会话（task.result to_agent 寻址；缺省落 '*' 开放信封） */
+  requester?: string;
 }
 
 /** 内存态上限（待结算 run 元数据） */
@@ -229,6 +249,15 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
     }
   };
 
+  /** v0.5-comm：写消息信箱（fail-open，信箱失败不影响采集主流程；未接线时跳过） */
+  const writeMessage = (msg: Parameters<Mailbox["insert"]>[0]): void => {
+    try {
+      deps.mailbox?.()?.insert(msg);
+    } catch {
+      // 信箱写入失败不影响采集主流程
+    }
+  };
+
   /** spawned / progress.started 共用：登记 pending + 落 running 记录（幂等 upsert，不重置已有 startedAt） */
   const trackSpawn = (event: OfficialSpawnEvent, requesterSessionKey?: string, backfilled = false): void => {
     const runId = event.runId?.trim();
@@ -254,7 +283,7 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
       return;
     }
     if (!existing) {
-      boundedInsert(pendingRuns, sessionKey, { taskId, runId, sessionKey, startedMs, label: event.label?.trim() }, MAX_PENDING);
+      boundedInsert(pendingRuns, sessionKey, { taskId, runId, sessionKey, startedMs, label: event.label?.trim(), requester: requesterSessionKey?.trim() || undefined }, MAX_PENDING);
     }
     writeEvent(taskId, "official_spawned", {
       runId,
@@ -325,8 +354,10 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
       ...(viaLifecycle ? { viaLifecycle: true } : {}),
     });
     // 失败告警（RFC T1.4）：error/timeout/killed，按 taskId 去重（双路结算只发一条）
+    let alerted = false;
     if (isFailureOutcome(outcome) && !alertedTasks.has(taskId)) {
       alertedTasks.add(taskId);
+      alerted = true;
       if (alertedTasks.size > MAX_ALERT_KEYS) {
         const oldest = alertedTasks.values().next().value;
         if (oldest) alertedTasks.delete(oldest);
@@ -346,6 +377,28 @@ export function createOfficialCollector(deps: OfficialCollectorDeps): OfficialCo
           },
         });
       }    }
+    // v0.5-comm（P0）task.result 可靠回传：终态结算自动写消息（corrId=runId，复用 retryOf 链语义做关联溯源）。
+    // msgId 稳定 → 双路结算（progress.ended/subagent_ended/lifecycle）INSERT OR IGNORE 幂等只落一条；
+    // payload 只放引用与摘要（taskId 可反查台账全量记录），大对象走文件黑板（path+hash）由调用方落盘；
+    // 失败告警仍走上方 hb_notify 链（official_task_failed 分支），消息不重复触发告警——alerted 仅作标记透出。
+    writeMessage({
+      msgId: `m:${taskId}:result`,
+      corrId: runId,
+      fromAgent: sessionKey ?? "official",
+      toAgent: meta?.requester ?? "*",
+      type: "task.result",
+      ts: endedMs,
+      ttl: deps.messageTtlMs,
+      payload: {
+        taskId,
+        status,
+        outcome: outcome ?? "unknown",
+        ...(durationMs != null ? { durationMs } : {}),
+        ...(tokensOutput != null && tokensOutput > 0 ? { tokensOutput } : {}),
+        summary: buildResultSummary(event.error, meta?.label),
+        ...(alerted ? { alerted: true } : {}),
+      },
+    });
     // 清理内存态
     if (sessionKey) pendingRuns.delete(sessionKey);
     if (runId) usageByRun.delete(runId);
