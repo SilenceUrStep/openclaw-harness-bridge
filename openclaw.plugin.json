@@ -264,10 +264,10 @@
       "harness_doctor",
       "harness_list",
       "harness_mount",
-      "harness_permission",
       "harness_run",
       "harness_status",
-      "harness_sync_models"
+      "harness_sync_models",
+      "mailbox_fetch"
     ]
   }
 }
