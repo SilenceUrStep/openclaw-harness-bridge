@@ -1,10 +1,10 @@
 # openclaw-plugin-harness-bridge
 
-[![version](https://img.shields.io/badge/version-0.4.15-blue)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![tests](https://img.shields.io/badge/tests-315%20passing-brightgreen)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![OpenClaw%20plugin](https://img.shields.io/badge/OpenClaw-plugin-orange)](https://docs.openclaw.ai/plugins)
+[![version](https://img.shields.io/badge/version-0.5.0-blue)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![tests](https://img.shields.io/badge/tests-345%20passing-brightgreen)](https://github.com/SilenceUrStep/openclaw-harness-bridge) [![OpenClaw%20plugin](https://img.shields.io/badge/OpenClaw-plugin-orange)](https://docs.openclaw.ai/plugins)
 
 Register, configure, delegate and monitor coding-agent harnesses (OpenCode, Claude Code, Codex CLI, …) from your OpenClaw assistant.
 
-> **Status**: **v0.5 is local-only** — not published to ClawHub, no public release; `v0.4.15` remains the last published version. v0.5 is a one-time retirement of everything official OpenClaw surfaces now cover better (see [docs/RFC-v0.5.md](docs/RFC-v0.5.md)); the v0.4 line ran in production · RFC under community review — [openclaw/openclaw#172583](https://github.com/openclaw/openclaw/issues/172583)
+> **Status**: **v0.5.0 is the final release** — the project is now **frozen** (no further feature development). Its successor is [harness-bridge-opencode](https://github.com/SilenceUrStep/harness-bridge-opencode), a leaner OpenCode-focused rebuild with a first-class task-tag system. v0.5 was a one-time retirement of everything official OpenClaw surfaces now cover better (see [docs/RFC-v0.5.md](docs/RFC-v0.5.md)); the v0.4 line ran in production · RFC under community review — [openclaw/openclaw#172583](https://github.com/openclaw/openclaw/issues/172583)
 >
 > Design background and the community discussion draft: [docs/RFC.md](docs/RFC.md) (v0.1) · [docs/RFC-v0.3.md](docs/RFC-v0.3.md) (v0.3: SDK-level management) · [docs/RFC-v0.5.md](docs/RFC-v0.5.md) (v0.5: retirement) · [中文文档](README.zh-CN.md)
 
@@ -143,9 +143,9 @@ If your scanner flags `spawn` / `exec` usage: it corresponds exactly to the func
 
 > `harness_permission` was removed in v0.5-phase3 — use the official OpenCode ACP permission prompts instead.
 
-## What's new in v0.5 (local-only)
+## What's new in v0.5.0 (final release)
 
-> v0.5 is **not published** (no ClawHub, no public release). It is a one-time retirement phase: everything below that official OpenClaw surfaces now cover better was deleted, not deprecated. Rollback point: tag `v0.4-final`.
+> v0.5.0 is the **final version** of this plugin — the project is frozen in favor of its successor [harness-bridge-opencode](https://github.com/SilenceUrStep/harness-bridge-opencode) (OpenCode-focused, first-class task tags). v0.5 was a one-time retirement phase: everything below that official OpenClaw surfaces now cover better was deleted, not deprecated. Rollback point: tag `v0.4-final`.
 
 - **Phase 1 — observation projection**: official ACP subagents are projected into the plugin ledger / status line / failure alerts / daily cost report (`source=official-subagent`, dual-source dedup), with per-run token accounting.
 - **Phase 2 — routing defaults + thin shell**: `routing.mode=guided` injects a short delegation-routing prompt on idle turns (coding → official ACP, chores → dsh, pure reasoning → native); `harness_run` to `opencode` becomes a thin-shell translation that returns an official `sessions_spawn` (ACP) call plan instead of running the task itself; `delegate.backend` dual-track (`official-acp` default / `plugin-runner` config fallback).
